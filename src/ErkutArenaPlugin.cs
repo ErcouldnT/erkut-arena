@@ -510,6 +510,20 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         return _teams.Handle(@event.Userid, (CsTeam)@event.Oldteam, (CsTeam)@event.Team);
     }
 
+    /// <summary>
+    /// Motorun kendi MVP secimini engeller.
+    ///
+    /// Motor tum round'a bakip tek bir MVP seciyor. Coklu arenada bunun bir
+    /// karsiligi yok -- ayni anda on alti kavga bitiyor ve her birinin kendi
+    /// kazanani var. Yildizlar arena sonuclarindan veriliyor.
+    /// </summary>
+    [GameEventHandler(HookMode.Pre)]
+    public HookResult OnRoundMvp(EventRoundMvp @event, GameEventInfo info)
+    {
+        info.DontBroadcast = true;
+        return HookResult.Handled;
+    }
+
     /// <summary>Takim degisim duyurusunu tamamen bastirir.</summary>
     [GameEventHandler(HookMode.Pre)]
     public HookResult OnSwitchTeam(EventSwitchTeam @event, GameEventInfo info)
@@ -562,7 +576,10 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _match.OnMatchRestart();
 
         foreach (var player in _players.All)
+        {
             player.Score = 0;
+            player.Mvps = 0;
+        }
 
         return HookResult.Continue;
     }
@@ -599,7 +616,10 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             _stats.RecordRound(result.Winner, result.Loser);
 
             if (result.Winner is not null)
+            {
                 result.Winner.Score++;
+                result.Winner.Mvps++;
+            }
         }
 
         _match.CheckScores(_players.All);

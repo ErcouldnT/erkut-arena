@@ -110,6 +110,12 @@ turun seçenekleri arasından **rastgele** biri gelir — tercih belirtmemek
 "farketmez" demek, "hep aynı olsun" değil. Tabanca roundunda on farklı tabanca
 dolaşımdadır.
 
+### MVP yıldızı
+
+Arena roundunu kazanan skor tablosunda bir yıldız alır. Motorun kendi MVP
+seçimi engellenir: tüm round'a bakıp tek bir MVP seçer, oysa aynı anda on altı
+kavga bitiyor ve her birinin kendi kazananı var.
+
 ### Rütbeler
 
 Arena sırası skor tablosunda klan etiketi olarak **askeri rütbe** şeklinde

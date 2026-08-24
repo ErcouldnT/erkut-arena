@@ -45,6 +45,15 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
     /// </summary>
     public int? PendingPlacement { get; set; }
 
+    /// <summary>
+    /// Kazanilan arena roundu sayisi -- skor tablosundaki yildiz.
+    ///
+    /// Motorun kendi MVP secimi coklu arenada anlamsiz: tum round'a bakip tek
+    /// bir MVP seciyor, oysa her arenanin kendi kazanani var. Bu yuzden motorun
+    /// secimi engellenip yildizlar burada sayiliyor.
+    /// </summary>
+    public int Mvps { get; set; }
+
     /// <summary>Bu oturumdaki skor -- mac bitis esigi bununla karsilastirilir.</summary>
     public int Score { get; set; }
 
@@ -68,5 +77,6 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
     {
         Placement = null;
         Score = 0;
+        Mvps = 0;
     }
 }

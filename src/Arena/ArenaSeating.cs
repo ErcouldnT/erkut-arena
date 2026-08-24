@@ -84,6 +84,9 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         player.Controller.Score = player.Score;
         Utilities.SetStateChanged(player.Controller, "CCSPlayerController", "m_iScore");
 
+        player.Controller.MVPs = player.Mvps;
+        Utilities.SetStateChanged(player.Controller, "CCSPlayerController", "m_iMVPs");
+
         // Rutbe oyuncunun kendi dilinde: klan etiketi herkesin skor tablosunda
         // gorunuyor ama her oyuncu kendi istemcisinde okuyor, dolayisiyla
         // okuyanin diline gore uretmek dogru olan.
