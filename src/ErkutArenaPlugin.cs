@@ -44,6 +44,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private StatsTracker _stats = new(new StatsOptions(), null);
     private ArenaSeating _seating = null!;
     private GeoLocator? _geo;
+    private TeamChanges _teams = null!;
     private Chat _chat = null!;
     private MatchWatcher _match = null!;
     private string _currentMap = "";
@@ -80,6 +81,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         // Veritabani eklentinin kendi klasorunde aranir; yoksa ulke ve dil
         // tespiti sessizce devre disi kalir.
         _geo = new GeoLocator(Path.Combine(ModuleDirectory, "GeoLite2-Country.mmdb"), Logger);
+        _teams = new TeamChanges(_players, _chat, Config.Commands.Afk.FirstOrDefault() ?? "afk");
         _seating = new ArenaSeating(this, _chat, () => _arenas.Count);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
 
@@ -300,6 +302,10 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     /// </summary>
     private void SyncPlayers()
     {
+        int removed = _players.RemoveStale();
+        if (removed > 0)
+            Logger.LogInformation("{0} gecersiz oyuncu kaydi temizlendi.", removed);
+
         foreach (var controller in Utilities.GetPlayers())
         {
             if (controller is not { IsValid: true, IsHLTV: false })
@@ -488,6 +494,30 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         ReconcileBots();
     }
 
+
+    /// <summary>
+    /// Takim degisim mesajlarini bastirir ve izleyiciye gecisi AFK sayar.
+    ///
+    /// Bastirma sart: ladder her round herkesi yeniden atiyor ve motor her
+    /// atama icin "X takima katildi" yayinliyor. 16 arenada bu sohbeti
+    /// tamamen boguyor.
+    /// </summary>
+    [GameEventHandler(HookMode.Pre)]
+    public HookResult OnPlayerTeam(EventPlayerTeam @event, GameEventInfo info)
+    {
+        info.DontBroadcast = true;
+
+        return _teams.Handle(@event.Userid, (CsTeam)@event.Oldteam, (CsTeam)@event.Team);
+    }
+
+    /// <summary>Takim degisim duyurusunu tamamen bastirir.</summary>
+    [GameEventHandler(HookMode.Pre)]
+    public HookResult OnSwitchTeam(EventSwitchTeam @event, GameEventInfo info)
+    {
+        info.DontBroadcast = true;
+        return HookResult.Changed;
+    }
+
     // ---- round dongusu ---------------------------------------------------
 
     /// <summary>
@@ -584,6 +614,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         AssignToArenas(ranking);
         _bots.Reconcile(_players.All, InWarmup);
+
 
         return HookResult.Continue;
     }
@@ -738,8 +769,17 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (player is null || arena is null)
             return HookResult.Continue;
 
-        // Bir kare bekle: motor dogus islemini bitirmeden isinlamak ve silah
-        // vermek gorunurde basarili olup etkisiz kaliyor.
+        // ISINLAMA HEMEN YAPILIYOR, bir kare ertelenmiyor.
+        //
+        // Erteleme denendi ve oyuncular yanlis yerlerde belirdi: dogus olayi
+        // ile bir sonraki kare arasinda motor ya da harita oyuncuyu baska bir
+        // yere koyabiliyor ve gec gelen isinlama ya etkisiz kaliyor ya da
+        // yanlis ani yakaliyor. Calisan diger arena modlari da bu isi olayin
+        // icinde, aninda yapiyor.
+        ArenaSeating.PlaceAndEquip(player, arena);
+
+        // Ikinci gecis emniyet kemeri: ilk isinlama bir sebeple tutmazsa
+        // bir kare sonra tekrar deniyor. Ayni yere iki kez isinlamak zararsiz.
         Server.NextFrame(() => ArenaSeating.PlaceAndEquip(player, arena));
 
         return HookResult.Continue;

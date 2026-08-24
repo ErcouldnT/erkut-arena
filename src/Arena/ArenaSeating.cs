@@ -104,7 +104,18 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
     /// </summary>
     public static void PlaceAndEquip(ArenaPlayer player, Arena arena)
     {
-        if (!player.IsValid || !player.Controller.PawnIsAlive)
+        if (!player.IsValid)
+            return;
+
+        // PAWN'IN VAR OLMASI YETERLI, canli olmasi degil.
+        //
+        // Onceki surum PawnIsAlive istiyordu ve dogus olayi aninda bu bayrak
+        // henuz set edilmemis oluyordu: fonksiyon sessizce cikiyor, oyuncu
+        // isinlanmiyor ve motorun sectigi rastgele dogus noktasinda kaliyordu.
+        // Belirtisi tam olarak "ayni arenaya atandik ama farkli yerlerdeyiz"
+        // oluyor -- atama dogru, isinlama hic yapilmamis.
+        var pawn = player.Controller.PlayerPawn.Value;
+        if (pawn is null)
             return;
 
         bool isSideA = ReferenceEquals(arena.SideA, player);
@@ -112,8 +123,12 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         var pos = isSideA ? arena.Spawns.SideA : arena.Spawns.SideB;
         var ang = isSideA ? arena.Spawns.AngleA : arena.Spawns.AngleB;
 
-        player.Controller.PlayerPawn.Value?.Teleport(pos, ang, new Vector(0, 0, 0));
 
+        pawn.Teleport(pos, ang, new Vector(0, 0, 0));
+
+        // Sagligi geri ver: onceki roundda hasar almis oyuncu yeni round'a
+        // eksik canla basliyordu.
+        pawn.Health = 100;
 
         GiveLoadout(player, arena.RoundType);
     }

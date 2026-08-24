@@ -38,5 +38,26 @@ public sealed class PlayerRegistry
 
     public void Remove(CCSPlayerController controller) => _bySlot.Remove(controller.Slot);
 
+    /// <summary>
+    /// Artik sunucuda olmayan kayitlari atar ve kac tane atildigini dondurur.
+    ///
+    /// Ayrilma olayina guvenmek yetmiyor: baglanma olayi botlar icin hic
+    /// tetiklenmiyor ve ayrilma olayi da ayni sekilde kacirilabiliyor. Temizlik
+    /// yapilmazsa kayit sisiyor, olu referanslar siralamaya giriyor ve arenalar
+    /// var olmayan oyunculara ayriliyor.
+    /// </summary>
+    public int RemoveStale()
+    {
+        var dead = _bySlot
+            .Where(kv => !kv.Value.IsValid)
+            .Select(kv => kv.Key)
+            .ToList();
+
+        foreach (int slot in dead)
+            _bySlot.Remove(slot);
+
+        return dead.Count;
+    }
+
     public void Clear() => _bySlot.Clear();
 }

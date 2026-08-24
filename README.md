@@ -134,6 +134,17 @@ değil, `ForPlayer` kullanan **her** eklentinin metinlerini etkiler. Oyuncu
 
 Veritabanı dosyası yoksa özellik sessizce kapanır; herkes sunucu dilini görür.
 
+### Takım değişiklikleri
+
+Ladder her round herkesi yeniden atadığı için motor sürekli "X Terörist
+takımına katıldı" yayınlar — on altı arenada bu sohbeti boğar. Bu mesajlar
+bastırılır; oyuncunun nerede olduğunu round başı duyurusu ve rütbe etiketi
+zaten söyler.
+
+Takım menüsünden **izleyiciye geçmek AFK sayılır**. Aksi halde ladder oyuncuyu
+hâlâ oynuyor sanıp ona arena ayırmaya devam eder ve rakibi her round rakipsiz
+kalır.
+
 ### Sohbet
 
 Sesli ve yazılı sohbet herkese açıktır: ölü, izleyici, karşı takım — ayrım yok.
