@@ -6,6 +6,7 @@ using ErkutArena.Arena;
 using ErkutArena.Bots;
 using ErkutArena.Commands;
 using ErkutArena.Localization;
+using ErkutArena.Match;
 using ErkutArena.Config;
 using ErkutArena.Data;
 using ErkutArena.Players;
@@ -41,6 +42,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private ArenaDatabase? _database;
     private StatsTracker _stats = new(new StatsOptions(), null);
     private Chat _chat = null!;
+    private MatchWatcher _match = null!;
     private string _currentMap = "";
 
     /// <summary>
@@ -68,6 +70,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         _stats = new StatsTracker(Config.Stats, _database);
         _chat = new Chat(Localizer);
+        _match = new MatchWatcher(Config.Match, _chat, Logger);
 
         new ArenaCommands(
             this, Config.Commands, _chat, _players, _database, Config.Stats, QueuePositionOf)
@@ -95,6 +98,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _waiting.Clear();
         _players.Clear();
         _bots.OnMapStart();
+        _match.OnMapStart();
 
         // Varliklar harita yuklendikten hemen sonra hazir olmuyor; kisa bir
         // gecikme, arena tespitinin bos liste dondurmesini engelliyor.
@@ -266,7 +270,16 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         var results = _arenas.Select(a => a.Resolve()).ToList();
 
         foreach (var result in results.Where(r => r.Outcome == ArenaOutcome.Decided))
+        {
             _stats.RecordRound(result.Winner, result.Loser);
+
+            // Skor bu oturuma ait ve bellekte; kalici istatistikten ayri
+            // tutuluyor cunku esik "bu macta" kac puan aldigini soruyor.
+            if (result.Winner is not null)
+                result.Winner.Score++;
+        }
+
+        _match.CheckScores(_players.All);
 
         // Round basi, birikenleri yazmak icin dogru an: oyun dongusunun en
         // sakin noktasi ve veri en fazla bir round eskir.
