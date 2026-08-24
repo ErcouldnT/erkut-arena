@@ -34,5 +34,20 @@
   "round.smg": "SMG",
   "round.shotgun": "Shotgun",
   "round.lmg": "LMG",
-  "round.knife": "Knife"
+  "round.knife": "Knife",
+  "rank.marshal": "Marshal",
+  "rank.general": "General",
+  "rank.lieutenant_general": "Lt. General",
+  "rank.major_general": "Maj. General",
+  "rank.brigadier": "Brigadier",
+  "rank.colonel": "Colonel",
+  "rank.lieutenant_colonel": "Lt. Colonel",
+  "rank.major": "Major",
+  "rank.captain": "Captain",
+  "rank.first_lieutenant": "1st Lieut.",
+  "rank.lieutenant": "Lieutenant",
+  "rank.sergeant_major": "Sgt. Major",
+  "rank.sergeant": "Sergeant",
+  "rank.corporal": "Corporal",
+  "rank.private": "Private"
 }

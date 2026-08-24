@@ -16,7 +16,7 @@ namespace ErkutArena.Arena;
 /// Sebep takim atamasinin eksikligiydi -- CS2'de ayni takimdaki oyuncular
 /// birbirine hasar veremez. Isinlama tek basina yeterli gorunuyor ama degil.
 /// </summary>
-public sealed class ArenaSeating(BasePlugin plugin)
+public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func<int> arenaCount)
 {
     /// <summary>
     /// Bir arenanin iki tarafini yerine oturtur.
@@ -51,6 +51,17 @@ public sealed class ArenaSeating(BasePlugin plugin)
                 player.Controller.Respawn();
             }
         });
+
+        // Yerlestirmeyi yalnizca dogus olayina birakmak yetmiyor: bot round
+        // atamasindan ONCE dogmus olabiliyor, o anda arenasi henuz yok ve
+        // dogus olayi hicbir sey yapmadan geciyor. Sonuc, botun haritanin
+        // rastgele bir noktasinda kalmasi. Atamadan sonra bir kez daha
+        // yerlestirerek bu bosluk kapatiliyor.
+        plugin.AddTimer(1.2f, () =>
+        {
+            if (player.IsValid && player.Controller.PawnIsAlive)
+                PlaceAndEquip(player, arena);
+        });
     }
 
     /// <summary>
@@ -74,16 +85,20 @@ public sealed class ArenaSeating(BasePlugin plugin)
     /// <summary>
     /// Skor tablosunu ve klan etiketini gunceller.
     ///
-    /// Klan etiketi arena numarasini tasiyor: skor tablosunda kimin hangi
-    /// arenada oldugu boylece gorunuyor. Coklu arenada bu tek ipucu -- aksi
-    /// halde 32 kisilik listede kimin nerede oldugu anlasilmaz.
+    /// Klan etiketi arena sirasini ASKERI RUTBE olarak tasiyor. Numara yerine
+    /// rutbe kullanmak siralamayi aciklama gerektirmeden okunur kiliyor:
+    /// "Orgeneral" ile "Er" arasindaki fark bellidir, "A1" ile "A7" arasindaki
+    /// degildir.
     /// </summary>
-    private static void UpdateScoreboard(ArenaPlayer player, Arena arena)
+    private void UpdateScoreboard(ArenaPlayer player, Arena arena)
     {
         player.Controller.Score = player.Score;
         Utilities.SetStateChanged(player.Controller, "CCSPlayerController", "m_iScore");
 
-        string tag = $"A{arena.DisplayNumber}";
+        // Rutbe oyuncunun kendi dilinde: klan etiketi herkesin skor tablosunda
+        // gorunuyor ama her oyuncu kendi istemcisinde okuyor, dolayisiyla
+        // okuyanin diline gore uretmek dogru olan.
+        string tag = chat.Text(player.Controller, RankLadder.KeyFor(arena.Index, arenaCount()));
         if (player.Controller.Clan != tag)
         {
             player.Controller.Clan = tag;
@@ -110,8 +125,6 @@ public sealed class ArenaSeating(BasePlugin plugin)
 
         player.Controller.PlayerPawn.Value?.Teleport(pos, ang, new Vector(0, 0, 0));
 
-        if (!player.IsBot)
-            Console.WriteLine($"[ErkutArena] TECHIZAT {player.Name}: arena {arena.DisplayNumber}, tur {arena.RoundType?.TranslationKey ?? "yok"}");
 
         GiveLoadout(player, arena.RoundType);
     }

@@ -75,7 +75,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         _stats = new StatsTracker(Config.Stats, _database);
         _chat = new Chat(Localizer);
-        _seating = new ArenaSeating(this);
+        _seating = new ArenaSeating(this, _chat, () => _arenas.Count);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
 
         var menus = new PreferencesMenu(_chat, SavePreferences);
@@ -175,7 +175,55 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         Logger.LogInformation(
             "{0}: {1} arena kuruldu ({2}).", _currentMap, _arenas.Count, detection.Source);
 
+        LogPairGeometry();
+
         ApplyServerSettings();
+    }
+
+    /// <summary>
+    /// Eslestirmenin dogrulugunu olcer.
+    ///
+    /// Beklenen: arena ICI mesafe (iki taraf arasi) kucuk, arenalar ARASI
+    /// mesafe buyuk. Ici disindan buyukse eslestirme yanlis demektir ve
+    /// oyuncular ayni arenaya atansa bile haritanin farkli koselerine duser.
+    /// </summary>
+    private void LogPairGeometry()
+    {
+        if (_arenas.Count < 2)
+            return;
+
+        var inside = _arenas.Select(a => Distance(a.Spawns.SideA, a.Spawns.SideB)).ToList();
+
+        // Arenalar arasi: her arenanin A tarafinin en yakin komsu arenaya olan
+        // mesafesi.
+        var between = new List<float>();
+        for (int i = 0; i < _arenas.Count; i++)
+        {
+            float best = float.MaxValue;
+            for (int j = 0; j < _arenas.Count; j++)
+            {
+                if (i == j) continue;
+                best = Math.Min(best, Distance(_arenas[i].Spawns.SideA, _arenas[j].Spawns.SideA));
+            }
+            between.Add(best);
+        }
+
+        Logger.LogInformation(
+            "Eslestirme olcumu -- arena ici: min {0:F0} ort {1:F0} max {2:F0} | arenalar arasi: min {3:F0} ort {4:F0}",
+            inside.Min(), inside.Average(), inside.Max(), between.Min(), between.Average());
+
+        if (inside.Max() > between.Min())
+            Logger.LogWarning(
+                "Arena ici mesafe, arenalar arasi mesafeden buyuk. Eslestirme " +
+                "guvenilir degil: oyuncular ayni arenaya atansa bile uzak " +
+                "noktalara dusebilir.");
+    }
+
+    private static float Distance(CounterStrikeSharp.API.Modules.Utils.Vector a,
+                                  CounterStrikeSharp.API.Modules.Utils.Vector b)
+    {
+        float dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
+        return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     /// <summary>
@@ -194,11 +242,28 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         Server.ExecuteCommand("mp_match_end_restart 1");
         Server.ExecuteCommand("mp_match_end_changelevel 0");
         Server.ExecuteCommand("mp_freezetime 0");
+
+        // Round temposu: 1v1'de bir round saniyeler suruyor, dakikalar degil.
+        // Uzun roundtime, kazanan belli olduktan sonra bos bekleme demek.
+        Server.ExecuteCommand("mp_roundtime 1.5");
+        Server.ExecuteCommand("mp_roundtime_defuse 1.5");
+        Server.ExecuteCommand("mp_round_restart_delay 1");
         Server.ExecuteCommand("mp_warmuptime 300");
         Server.ExecuteCommand("mp_autokick 0");
         Server.ExecuteCommand("mp_teamcashawards 0");
         Server.ExecuteCommand("mp_playercashawards 0");
         Server.ExecuteCommand("sv_disable_radar 1");
+
+        // Sohbet ve sesli konusma herkese acik: olu, izleyici, karsi takim --
+        // ayrim yok. Coklu arenada "takim" yalnizca motorun hasar kurallarini
+        // isletmesi icin var; sosyal olarak herkes ayni sunucuda ve birbirini
+        // duymali. Ayrimi korumak, 1v1 sirasi bekleyen oyuncularin sohbetten
+        // kopmasi demek.
+        Server.ExecuteCommand("sv_full_alltalk 1");
+        Server.ExecuteCommand("sv_talk_enemy_dead 1");
+        Server.ExecuteCommand("sv_talk_enemy_living 1");
+        Server.ExecuteCommand("sv_deadtalk 1");
+        Server.ExecuteCommand("sv_alltalk 1");
     }
 
     // ---- oyuncu yasam dongusu -------------------------------------------
@@ -214,6 +279,33 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             return;
 
         Register(controller);
+    }
+
+    /// <summary>
+    /// Sunucudaki oyuncularla kaydi esitler.
+    ///
+    /// Baglanma olayina guvenmek yetmiyor: Listeners.OnClientPutInServer
+    /// BOTLAR ICIN HIC TETIKLENMIYOR, dolayisiyla bot kayda girmiyor, arenaya
+    /// atanmiyor ve haritanin rastgele bir noktasinda kaliyor. Bu tam olarak
+    /// yasandi -- oyuncu arenada, bot bambaska yerde.
+    ///
+    /// Hangi olayin tetiklenip tetiklenmedigini tahmin etmek yerine her round
+    /// basinda gercek listeyle karsilastiriyoruz. Kendi kendini onaran bir
+    /// yaklasim: kacirilan her baglanma bir sonraki roundda toparlaniyor.
+    /// </summary>
+    private void SyncPlayers()
+    {
+        foreach (var controller in Utilities.GetPlayers())
+        {
+            if (controller is not { IsValid: true, IsHLTV: false })
+                continue;
+
+            if (controller.Connected != PlayerConnectedState.Connected)
+                continue;
+
+            if (_players.Find(controller) is null)
+                Register(controller);
+        }
     }
 
     private void Register(CCSPlayerController controller)
@@ -383,6 +475,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (!EnsureArenas())
             return HookResult.Continue;
 
+        SyncPlayers();
+
         // Sonuclar round sonunda yakalandi; burada yalnizca okunuyor.
         var results = _arenas.Select(a => a.LastResult).ToList();
 
@@ -517,9 +611,6 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             var (arenaRef, first, second, type) = (arena, a, b, roundType);
             Server.NextFrame(() =>
             {
-                if (first is { IsBot: false })
-                    Console.WriteLine($"[ErkutArena] DUYURU {first.Name}: arena {arenaRef.DisplayNumber}, tur {type.TranslationKey}");
-
                 Announce(arenaRef, first, second, type);
                 Announce(arenaRef, second, first, type);
             });

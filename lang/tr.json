@@ -34,5 +34,20 @@
   "round.smg": "SMG",
   "round.shotgun": "Pompalı",
   "round.lmg": "LMG",
-  "round.knife": "Bıçak"
+  "round.knife": "Bıçak",
+  "rank.marshal": "Mareşal",
+  "rank.general": "Orgeneral",
+  "rank.lieutenant_general": "Korgeneral",
+  "rank.major_general": "Tümgeneral",
+  "rank.brigadier": "Tuğgeneral",
+  "rank.colonel": "Albay",
+  "rank.lieutenant_colonel": "Yarbay",
+  "rank.major": "Binbaşı",
+  "rank.captain": "Yüzbaşı",
+  "rank.first_lieutenant": "Üsteğmen",
+  "rank.lieutenant": "Teğmen",
+  "rank.sergeant_major": "Başçavuş",
+  "rank.sergeant": "Çavuş",
+  "rank.corporal": "Onbaşı",
+  "rank.private": "Er"
 }
