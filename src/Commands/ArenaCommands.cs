@@ -24,7 +24,8 @@ public sealed class ArenaCommands(
     PlayerRegistry players,
     ArenaDatabase? database,
     StatsOptions statsOptions,
-    Func<ArenaPlayer, int?> queuePositionOf)
+    Func<ArenaPlayer, int?> queuePositionOf,
+    PreferencesMenu menus)
 {
     public void Register()
     {
@@ -32,6 +33,22 @@ public sealed class ArenaCommands(
         Add(options.Afk, OnAfk);
         Add(options.Top, OnTop);
         Add(options.Stats, OnStats);
+        Add(options.Rounds, OnRounds);
+        Add(options.Guns, OnGuns);
+    }
+
+    private void OnRounds(CCSPlayerController? controller, CommandInfo info)
+    {
+        var player = Require(controller);
+        if (player is not null)
+            menus.ShowRounds(player);
+    }
+
+    private void OnGuns(CCSPlayerController? controller, CommandInfo info)
+    {
+        var player = Require(controller);
+        if (player is not null)
+            menus.ShowGuns(player);
     }
 
     private void Add(IEnumerable<string> names, CommandInfo.CommandCallback handler)

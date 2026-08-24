@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
+using CounterStrikeSharp.API.Modules.Entities.Constants;
 using CounterStrikeSharp.API.Modules.Utils;
 using ErkutArena.Arena;
 using ErkutArena.Bots;
@@ -72,8 +73,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _chat = new Chat(Localizer);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
 
+        var menus = new PreferencesMenu(_chat, SavePreferences);
+
         new ArenaCommands(
-            this, Config.Commands, _chat, _players, _database, Config.Stats, QueuePositionOf)
+            this, Config.Commands, _chat, _players, _database, Config.Stats,
+            QueuePositionOf, menus)
             .Register();
 
         RegisterListener<Listeners.OnMapStart>(OnMapStart);
@@ -222,6 +226,19 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(profile.Weapons))
+        {
+            // Bicim: "0=AK47;1=Glock". Bozuk parcalar sessizce atlaniyor --
+            // eski bir surumden kalma bir kayit yuzunden profil yuklemesinin
+            // tamamen basarisiz olmasi, tercih kaybetmekten kotu.
+            foreach (string entry in profile.Weapons.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] parts = entry.Split('=', 2);
+                if (parts.Length == 2 && int.TryParse(parts[0], out int roundId))
+                    player.WeaponPreferences[roundId] = parts[1];
+            }
+        }
+
         // Kaydedilmis arena sirasi yalnizca ayni haritada ve TTL icindeyse
         // anlamli; bir hafta oncesinin sirasiyla tepeye donmek adaletsiz.
         if (Config.Ladder.PersistPlacement
@@ -360,6 +377,18 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         GiveLoadout(player, arena.RoundType);
     }
 
+    /// <summary>
+    /// Round turunun silahlarini verir.
+    ///
+    /// Oyuncunun !guns tercihi varsayilanin yerine gecer. Tercih dogrulaniyor:
+    /// katalog degisip bir silah listeden cikarsa eski kayit hala veritabaninda
+    /// duruyor olabilir ve gecersiz bir silah vermeye calismak sessiz bir
+    /// bosluga yol acar.
+    ///
+    /// Secimin hangi yuvaya gittigi round turune bagli: tufek roundunda ana
+    /// silahi, tabanca roundunda yan silahi degistirir. Ayrimi "bu roundun
+    /// varsayilan ana silahi var mi" sorusu belirliyor.
+    /// </summary>
     private static void GiveLoadout(ArenaPlayer player, RoundType? roundType)
     {
         if (roundType is null)
@@ -370,16 +399,32 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             return;
 
         player.Controller.RemoveWeapons();
-        player.Controller.GiveNamedItem(CounterStrikeSharp.API.Modules.Entities.Constants.CsItem.Knife);
+        player.Controller.GiveNamedItem(CsItem.Knife);
 
-        if (roundType.Primary is { } primary)
-            player.Controller.GiveNamedItem(primary);
+        CsItem? chosen = ResolveChoice(player, roundType);
 
-        if (roundType.Secondary is { } secondary)
-            player.Controller.GiveNamedItem(secondary);
+        CsItem? primary = roundType.Primary is null ? null : (chosen ?? roundType.Primary);
+        CsItem? secondary = roundType.Primary is null ? (chosen ?? roundType.Secondary) : roundType.Secondary;
 
-        if (roundType.Armor)
-            pawn.ArmorValue = 100;
+        if (primary is { } p)
+            player.Controller.GiveNamedItem(p);
+
+        if (secondary is { } s)
+            player.Controller.GiveNamedItem(s);
+
+        pawn.ArmorValue = roundType.Armor ? 100 : 0;
+    }
+
+    /// <summary>Oyuncunun bu round icin sectigi silah, gecerliyse.</summary>
+    private static CsItem? ResolveChoice(ArenaPlayer player, RoundType roundType)
+    {
+        if (!player.WeaponPreferences.TryGetValue(roundType.Id, out string? preferred))
+            return null;
+
+        if (!Enum.TryParse(preferred, ignoreCase: true, out CsItem item))
+            return null;
+
+        return roundType.Choices.Contains(item) ? item : null;
     }
 
     /// <summary>
@@ -391,6 +436,25 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     {
         int index = _waiting.ToList().IndexOf(player);
         return index < 0 ? null : index;
+    }
+
+    /// <summary>
+    /// Oyuncunun tercihlerini veritabanina yazar.
+    ///
+    /// Menude her secimde cagriliyor, yani sik. Yazma asenkron ve hatasi
+    /// yutuluyor: tercih kaydedilemese bile oyun icindeki secim gecerli
+    /// kaliyor, sadece bir sonraki oturuma tasinmiyor.
+    /// </summary>
+    private void SavePreferences(ArenaPlayer player)
+    {
+        if (_database is null || player.SteamId is not { } steamId)
+            return;
+
+        ulong id = steamId.SteamId64;
+        string rounds = string.Join(',', player.EnabledRounds.Order());
+        string weapons = string.Join(';', player.WeaponPreferences.Select(kv => $"{kv.Key}={kv.Value}"));
+
+        _ = Task.Run(async () => await _database.SavePreferencesAsync(id, rounds, weapons));
     }
 
     private Arena.Arena? FindArenaOf(ArenaPlayer player) =>
