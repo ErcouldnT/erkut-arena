@@ -47,6 +47,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private MatchWatcher _match = null!;
     private string _currentMap = "";
 
+    /// <summary>Arena bulunamadi uyarisinin basildigi harita; tekrari onluyor.</summary>
+    private string _arenaWarningMap = "";
+
     /// <summary>
     /// Sunucu warmup'ta mi. Bot yonetimi bu bilgiye gore duruyor.
     /// </summary>
@@ -82,6 +85,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             QueuePositionOf, menus)
             .Register();
 
+        Logger.LogInformation("Yukleniyor (hotReload={0}). Harita: '{1}'.", hotReload, Server.MapName);
+
         RegisterListener<Listeners.OnMapStart>(OnMapStart);
         RegisterListener<Listeners.OnClientPutInServer>(OnClientPutInServer);
         RegisterListener<Listeners.OnClientDisconnect>(OnClientDisconnect);
@@ -99,6 +104,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
     private void OnMapStart(string mapName)
     {
+        Logger.LogInformation("OnMapStart: {0}", mapName);
         _currentMap = mapName;
         _arenas.Clear();
         _waiting.Clear();
@@ -106,12 +112,44 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _bots.OnMapStart();
         _match.OnMapStart();
 
-        // Varliklar harita yuklendikten hemen sonra hazir olmuyor; kisa bir
-        // gecikme, arena tespitinin bos liste dondurmesini engelliyor.
-        AddTimer(1.0f, BuildArenas);
+        // Arenalar burada KURULMUYOR, yalnizca sifirlaniyor.
+        //
+        // Harita basinda varliklar henuz hazir olmadigi icin tespit bos doner,
+        // ve gecikmeli calistirmak da ise yaramiyor: OnMapStart icinde kurulan
+        // zamanlayicilar harita gecisinde iptal ediliyor (0.1 ve 2 saniye
+        // denendi, ikisi de hic tetiklenmedi). Bunun yerine arenalar ilk
+        // ihtiyac aninda, oyun olaylarindan kuruluyor -- olaylar guvenilir
+        // sekilde calisiyor ve o noktada varliklar kesinlikle hazir.
+    }
+
+    /// <summary>
+    /// Arenalarin kurulu oldugundan emin olur; degilse kurmayi dener.
+    /// Oyun olaylarinin basinda cagriliyor.
+    /// </summary>
+    private bool EnsureArenas()
+    {
+        if (_arenas.Count > 0)
+            return true;
+
+        BuildArenas();
+        return _arenas.Count > 0;
     }
 
     private void BuildArenas()
+    {
+        // Zamanlayici geri cagrisinda atilan bir istisna sessizce yutuluyor:
+        // arena kurulmuyor, log da cikmiyor ve sebep gorunmez oluyor.
+        try
+        {
+            BuildArenasCore();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Arena kurulumu basarisiz: {0}\n{1}", ex.Message, ex.StackTrace);
+        }
+    }
+
+    private void BuildArenasCore()
     {
         var detection = ArenaDetector.Detect();
 
@@ -121,9 +159,16 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         if (_arenas.Count == 0)
         {
-            Logger.LogError(
-                "{0} haritasinda arena bulunamadi ({1}). Mod calismayacak.",
-                _currentMap, detection.Source);
+            // Her olayda tekrar denenecegi icin log'u bir kez basiyoruz;
+            // aksi halde saniyede birkac kez ayni satir yaziliyor.
+            if (_arenaWarningMap != _currentMap)
+            {
+                _arenaWarningMap = _currentMap;
+                Logger.LogError(
+                    "{0}: arena bulunamadi ({1}). Sonraki roundda tekrar denenecek.",
+                    _currentMap, detection.Source);
+            }
+
             return;
         }
 
@@ -308,6 +353,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     [GameEventHandler(HookMode.Post)]
     public HookResult OnRoundEnd(EventRoundEnd @event, GameEventInfo info)
     {
+        if (!EnsureArenas())
+            return HookResult.Continue;
+
         foreach (var arena in _arenas)
         {
             var result = arena.CaptureResult();
@@ -332,7 +380,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     [GameEventHandler(HookMode.Post)]
     public HookResult OnRoundPreStart(EventRoundPrestart @event, GameEventInfo info)
     {
-        if (_arenas.Count == 0)
+        if (!EnsureArenas())
             return HookResult.Continue;
 
         // Sonuclar round sonunda yakalandi; burada yalnizca okunuyor.
@@ -469,6 +517,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             var (arenaRef, first, second, type) = (arena, a, b, roundType);
             Server.NextFrame(() =>
             {
+                if (first is { IsBot: false })
+                    Console.WriteLine($"[ErkutArena] DUYURU {first.Name}: arena {arenaRef.DisplayNumber}, tur {type.TranslationKey}");
+
                 Announce(arenaRef, first, second, type);
                 Announce(arenaRef, second, first, type);
             });

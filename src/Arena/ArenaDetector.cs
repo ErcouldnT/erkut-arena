@@ -8,20 +8,26 @@ namespace ErkutArena.Arena;
 public sealed record SpawnPair(Vector SideA, QAngle AngleA, Vector SideB, QAngle AngleB);
 
 /// <summary>
-/// Haritadaki arenalari bulur.
+/// Haritadaki arenalari bulur ve dogus duzenini moda gore yeniden kurar.
 ///
-/// Arena haritalari (am_*) iki farkli sekilde insa ediliyor ve ikisini de
-/// desteklemek zorundayiz:
+/// Arena haritalari iki sekilde insa ediliyor:
 ///
 ///   1. Klasik: her arenada birer T ve CT dogus noktasi (info_player_*).
 ///   2. Teleport tabanli: harita tek bir dogus noktasi kullanip oyunculari
-///      info_teleport_destination'lara isinliyor. am_dust2 boyle -- 32 teleport
-///      hedefi var, 16 arena demek. Sadece dogus noktalarina bakan bir tespit
-///      bu haritalarda tek arena goruyor ve mod calismiyor.
+///      info_teleport_destination varliklarina isinliyor. am_dust2 boyle --
+///      32 teleport hedefi, 16 arena.
 ///
-/// Eslestirme kurali basit: her nokta kendisine en yakin eslesmemis noktayla
-/// bir arena olusturur. Arena haritalari bu varsayima gore tasarlaniyor --
-/// arena ici mesafe her zaman arenalar arasi mesafeden kucuk.
+/// TELEPORT HARITALARINDA ISINLAMAK YETMIYOR. Ilk surumde oyuncular arena
+/// disinda doguyordu: motor onlari haritanin kendi dogus noktasinda dogurur,
+/// biz bir kare sonra arenaya isinlariz, ardindan haritanin kendi teleport
+/// mantigi devreye girip onlari geri alir. Yaris kaybediliyor ve sonucu
+/// "arena disinda dogduk" oluyor.
+///
+/// Cozum haritayla yarismak degil, dogus duzenini bastan degistirmek:
+/// haritanin dogus noktalari kapatiliyor, teleport hedefleri siliniyor ve
+/// onlarin yerine gercek dogus noktasi varliklari yaratiliyor. Boylece motor
+/// oyuncuyu zaten dogru yerde doguruyor ve isinlama yalnizca emniyet kemeri
+/// olarak kaliyor.
 /// </summary>
 public static class ArenaDetector
 {
@@ -29,31 +35,92 @@ public static class ArenaDetector
 
     public static Result Detect()
     {
-        // Once teleport hedeflerine bak: varsa harita bunlari kullaniyordur ve
-        // dogus noktalari (muhtemelen tek bir tane) yanlis sonuc verir.
         var teleports = Utilities
             .FindAllEntitiesByDesignerName<CInfoTeleportDestination>("info_teleport_destination")
             .Where(e => e.IsValid && e.AbsOrigin is not null)
-            .Select(e => (Pos: CloneVector(e.AbsOrigin!), Ang: CloneAngle(e.AbsRotation)))
             .ToList();
 
+        // Teleport hedefleri varsa harita bunlari kullaniyordur ve dogus
+        // noktalarina bakmak yaniltir -- genellikle tek bir tane oluyor.
         if (teleports.Count >= 4)
-            return new Result(PairByProximity(teleports), $"{teleports.Count} teleport hedefi");
+        {
+            var points = teleports
+                .Select(e => (Pos: Clone(e.AbsOrigin!), Ang: Clone(e.AbsRotation)))
+                .ToList();
 
-        var spawns = CollectSpawns();
+            var pairs = PairByProximity(points);
+
+            DisableMapSpawns();
+            ReplaceTeleportsWithSpawns(teleports, pairs);
+
+            return new Result(pairs, $"{teleports.Count} teleport hedefi");
+        }
+
+        var spawns = CollectSpawnPoints();
         return new Result(PairByProximity(spawns), $"{spawns.Count} dogus noktasi");
     }
 
-    private static List<(Vector Pos, QAngle Ang)> CollectSpawns()
+    /// <summary>
+    /// Haritanin kendi dogus noktalarini kapatir.
+    ///
+    /// Silmek yerine kapatiyoruz: silmek geri alinamaz ve harita degisimine
+    /// kadar surer, kapatmak ise motorun onlari secmemesi icin yeterli.
+    /// </summary>
+    private static void DisableMapSpawns()
+    {
+        foreach (string name in new[] { "info_player_terrorist", "info_player_counterterrorist" })
+        {
+            foreach (var spawn in Utilities.FindAllEntitiesByDesignerName<SpawnPoint>(name))
+            {
+                if (spawn.IsValid)
+                    spawn.AcceptInput("SetDisabled");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Teleport hedeflerini kaldirip yerlerine dogus noktasi varliklari koyar.
+    ///
+    /// Hedeflerin SILINMESI sart: durduklari surece haritanin kendi teleport
+    /// tetikleyicileri onlara oyuncu gondermeye devam ediyor ve arena
+    /// atamasini bozuyor.
+    /// </summary>
+    private static void ReplaceTeleportsWithSpawns(
+        List<CInfoTeleportDestination> teleports, List<SpawnPair> pairs)
+    {
+        foreach (var teleport in teleports)
+        {
+            if (teleport.IsValid)
+                teleport.Remove();
+        }
+
+        foreach (var pair in pairs)
+        {
+            CreateSpawn("info_player_terrorist", pair.SideA, pair.AngleA);
+            CreateSpawn("info_player_counterterrorist", pair.SideB, pair.AngleB);
+        }
+    }
+
+    private static void CreateSpawn(string designerName, Vector origin, QAngle angle)
+    {
+        var entity = Utilities.CreateEntityByName<SpawnPoint>(designerName);
+        if (entity is null)
+            return;
+
+        entity.Teleport(origin, angle);
+        entity.DispatchSpawn();
+    }
+
+    private static List<(Vector Pos, QAngle Ang)> CollectSpawnPoints()
     {
         var points = new List<(Vector, QAngle)>();
 
-        foreach (var name in new[] { "info_player_terrorist", "info_player_counterterrorist" })
+        foreach (string name in new[] { "info_player_terrorist", "info_player_counterterrorist" })
         {
             foreach (var e in Utilities.FindAllEntitiesByDesignerName<SpawnPoint>(name))
             {
                 if (e.IsValid && e.AbsOrigin is not null)
-                    points.Add((CloneVector(e.AbsOrigin), CloneAngle(e.AbsRotation)));
+                    points.Add((Clone(e.AbsOrigin), Clone(e.AbsRotation)));
             }
         }
 
@@ -105,9 +172,9 @@ public static class ArenaDetector
     }
 
     // Motorun dondurdugu Vector/QAngle nesneleri canli varliklara bagli;
-    // varlik yok olunca degerleri gecersizlesiyor. Kopyalayip saklamak sart.
-    private static Vector CloneVector(Vector v) => new(v.X, v.Y, v.Z);
+    // varlik yok olunca degerleri gecersizlesiyor. Kopyalamak sart -- ozellikle
+    // burada, cunku teleport hedeflerini birazdan siliyoruz.
+    private static Vector Clone(Vector v) => new(v.X, v.Y, v.Z);
 
-    private static QAngle CloneAngle(QAngle? a) =>
-        a is null ? new QAngle(0, 0, 0) : new QAngle(a.X, a.Y, a.Z);
+    private static QAngle Clone(QAngle? a) => a is null ? new QAngle(0, 0, 0) : new QAngle(a.X, a.Y, a.Z);
 }

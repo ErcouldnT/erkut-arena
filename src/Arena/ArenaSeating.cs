@@ -110,6 +110,9 @@ public sealed class ArenaSeating(BasePlugin plugin)
 
         player.Controller.PlayerPawn.Value?.Teleport(pos, ang, new Vector(0, 0, 0));
 
+        if (!player.IsBot)
+            Console.WriteLine($"[ErkutArena] TECHIZAT {player.Name}: arena {arena.DisplayNumber}, tur {arena.RoundType?.TranslationKey ?? "yok"}");
+
         GiveLoadout(player, arena.RoundType);
     }
 

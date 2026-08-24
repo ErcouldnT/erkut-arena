@@ -101,6 +101,14 @@ public sealed class BotManager(BotOptions options, ILogger logger)
         int level = Math.Clamp(options.Difficulty, 0, 3);
         Server.ExecuteCommand($"bot_difficulty {level}");
 
+        // bot_quota'nin ne anlama geldigini bu belirliyor:
+        //   normal -> kota BOT sayisidir
+        //   fill   -> kota TOPLAM oyuncu sayisidir (insan + bot)
+        // Ayarlamayi atlamak sessiz bir hataya yol aciyor: fill modunda 1
+        // insan varken "bot_quota 1" yazmak sifir bot demek, cunku kota zaten
+        // dolu. Kota dogru yazilir, log dogru gorunur, bot gelmez.
+        Server.ExecuteCommand("bot_quota_mode normal");
+
         // Bot isimlerinin onunde "BOT" etiketi disinda bir sey olmasin.
         Server.ExecuteCommand("bot_prefix \"\"");
 
