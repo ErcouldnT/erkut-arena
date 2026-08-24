@@ -313,6 +313,36 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         return HookResult.Continue;
     }
 
+
+    /// <summary>
+    /// Oyuncuya hangi arenada, kime karsi, hangi roundu oynadigini bildirir.
+    ///
+    /// Metin oyuncu basina uretiliyor: round adi ve "rakip yok" mesaji
+    /// okuyanin dilinde cikiyor. Rakibin ADI cevrilmiyor tabii, ama etrafindaki
+    /// cumle ceviriliyor.
+    ///
+    /// Hem sohbete hem ekranin ortasina yaziliyor. Ortadaki panel round
+    /// basinda goze carpiyor ama kayboluyor; sohbet kaydi geriye donup
+    /// bakilabilir olmasini sagliyor.
+    /// </summary>
+    private void Announce(Arena.Arena arena, ArenaPlayer? player, ArenaPlayer? opponent, RoundType roundType)
+    {
+        if (player is null || !player.IsValid || player.IsBot)
+            return;
+
+        string roundName = _chat.Text(player.Controller, roundType.TranslationKey);
+
+        if (opponent is null)
+        {
+            _chat.Send(player, "arena.no_opponent");
+            return;
+        }
+
+        _chat.Send(player, "arena.round_start", arena.DisplayNumber, opponent.Name, roundName);
+        _chat.SendHud(player.Controller, "arena.round_start_hud",
+            arena.DisplayNumber, roundName, opponent.Name);
+    }
+
     private IEnumerable<ArenaPlayer> DrainWaiting()
     {
         while (_waiting.Count > 0)
@@ -337,6 +367,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
             var roundType = RoundCatalog.Pick(a?.EnabledRounds, b?.EnabledRounds, _random);
             arena.Assign(a, b, roundType);
+
+            Announce(arena, a, b, roundType);
+            Announce(arena, b, a, roundType);
         }
 
         // Arenaya sigmayanlar bekleme sirasina.
