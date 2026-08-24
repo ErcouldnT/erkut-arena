@@ -8,6 +8,7 @@ using ErkutArena.Config;
 using ErkutArena.Data;
 using ErkutArena.Players;
 using ErkutArena.Rounds;
+using ErkutArena.Stats;
 using Microsoft.Extensions.Logging;
 
 namespace ErkutArena;
@@ -36,6 +37,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private ArenaLadder _ladder = new(new LadderOptions());
     private BotManager _bots = new(new BotOptions(), null!);
     private ArenaDatabase? _database;
+    private StatsTracker _stats = new(new StatsOptions(), null);
     private string _currentMap = "";
 
     /// <summary>
@@ -60,6 +62,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             _database = new ArenaDatabase(Config.Database, Logger);
             Task.Run(async () => await _database.InitialiseAsync());
         }
+
+        _stats = new StatsTracker(Config.Stats, _database);
 
         RegisterListener<Listeners.OnMapStart>(OnMapStart);
         RegisterListener<Listeners.OnClientPutInServer>(OnClientPutInServer);
@@ -253,6 +257,13 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         var results = _arenas.Select(a => a.Resolve()).ToList();
 
+        foreach (var result in results.Where(r => r.Outcome == ArenaOutcome.Decided))
+            _stats.RecordRound(result.Winner, result.Loser);
+
+        // Round basi, birikenleri yazmak icin dogru an: oyun dongusunun en
+        // sakin noktasi ve veri en fazla bir round eskir.
+        _stats.Flush();
+
         var ranking = _ladder.BuildRanking(results, DrainWaiting());
 
         foreach (var arena in _arenas)
@@ -352,4 +363,21 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
     private Arena.Arena? FindArenaOf(ArenaPlayer player) =>
         _arenas.FirstOrDefault(a => ReferenceEquals(a.SideA, player) || ReferenceEquals(a.SideB, player));
+
+    [GameEventHandler(HookMode.Post)]
+    public HookResult OnPlayerDeath(EventPlayerDeath @event, GameEventInfo info)
+    {
+        var victimController = @event.Userid;
+        if (victimController is null || !victimController.IsValid)
+            return HookResult.Continue;
+
+        var victim = _players.Find(victimController);
+        if (victim is null)
+            return HookResult.Continue;
+
+        _stats.RecordDeath(_players.Find(@event.Attacker), victim);
+
+        return HookResult.Continue;
+    }
 }
+
