@@ -1,0 +1,47 @@
+# Erkut's Arena icin veritabani.
+#
+# Kullanim:
+#   cp .env.example .env      # parolalari degistir
+#   docker compose up -d
+#
+# ONEMLI -- PORT BAGLAMASI: port 127.0.0.1'e bagli, 0.0.0.0'a DEGIL. Oyun
+# sunucusu genellikle network_mode:host ile calisir ve o durumda compose servis
+# adlarini (mariadb) cozemez; loopback uzerinden 127.0.0.1:3306'ya baglanir.
+# Bunu 0.0.0.0 yapmak veritabanini internete acar -- CS2 sunuculari zaten
+# yonlendirilmis portlarla disariya bakiyor, MariaDB'nin onlara katilmasi
+# icin bir sebep yok.
+
+services:
+  mariadb:
+    image: mariadb:11
+    container_name: erkutarena-db
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:3306:3306"
+
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?parola gerekli}
+      MARIADB_DATABASE: ${MARIADB_DATABASE:-erkutarena}
+      MARIADB_USER: ${MARIADB_USER:-erkutarena}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?parola gerekli}
+
+    volumes:
+      - erkutarena-data:/var/lib/mysql
+
+    # Eklenti acilista tablolari kendisi olusturuyor, ama veritabani hazir
+    # olmadan baglanmaya calisirsa hata loglayip veritabanisiz devam ediyor.
+    # Healthcheck, konteyner "up" gorunurken aslinda hazir olmamasini onluyor.
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+    # Arena istatistikleri kucuk; varsayilan ayarlar fazlasiyla yeterli.
+    # Buyuk bir sunucuda innodb_buffer_pool_size artirilabilir.
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+
+volumes:
+  erkutarena-data:
