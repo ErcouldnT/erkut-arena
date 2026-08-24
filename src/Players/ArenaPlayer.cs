@@ -35,6 +35,16 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
     /// </summary>
     public int? Placement { get; set; }
 
+    /// <summary>
+    /// Veritabanindan gelen, henuz uygulanmamis arena sirasi.
+    ///
+    /// Placement'tan ayri tutuluyor cunku Placement her round yeniden
+    /// yaziliyor; bu alan ise bir kez tuketilip temizleniyor. Ayni degeri
+    /// tekrar tekrar uygulamak, oyuncuyu her round eski sirasina geri
+    /// zorlardi ve ladder'i dondururdu.
+    /// </summary>
+    public int? PendingPlacement { get; set; }
+
     /// <summary>Bu oturumdaki skor -- mac bitis esigi bununla karsilastirilir.</summary>
     public int Score { get; set; }
 

@@ -247,7 +247,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             && profile.SavedAt is { } savedAt
             && (DateTime.UtcNow - savedAt).TotalMinutes <= Config.Ladder.PlacementTtlMinutes)
         {
-            player.Placement = placement;
+            player.PendingPlacement = placement;
             Logger.LogInformation("{0} kaydedilmis sirasina donuyor: arena {1}.", player.Name, placement + 1);
         }
     }
@@ -303,6 +303,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _stats.Flush();
 
         var ranking = _ladder.BuildRanking(results, DrainWaiting());
+        RestoreSavedPlacements(ranking);
 
         foreach (var arena in _arenas)
             arena.Clear();
@@ -341,6 +342,28 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _chat.Send(player, "arena.round_start", arena.DisplayNumber, opponent.Name, roundName);
         _chat.SendHud(player.Controller, "arena.round_start_hud",
             arena.DisplayNumber, roundName, opponent.Name);
+    }
+
+    /// <summary>
+    /// Geri donen oyunculari kaydedilmis siralarina yerlestirir.
+    ///
+    /// Siralama kurulduktan SONRA calisiyor: once herkes normal kurallara gore
+    /// diziliyor, sonra donen oyuncular kendi yerlerine sokuluyor. Ters sirada
+    /// yapilsaydi round sonuclari donen oyuncuyu tekrar asagi itebilirdi.
+    ///
+    /// Kuyrugun ortasina birini sokmak aradakileri bir basamak asagi kaydiriyor.
+    /// Bu kabul edilebilir: alternatif, baglantisi kopan birinin en dibe
+    /// dusmesi -- daha adaletsiz ve oyuncuyu geri gelmekten cayindiriyor.
+    /// </summary>
+    private void RestoreSavedPlacements(List<ArenaPlayer> ranking)
+    {
+        foreach (var player in ranking.Where(p => p.PendingPlacement is not null).ToList())
+        {
+            int saved = player.PendingPlacement!.Value;
+            player.PendingPlacement = null;
+
+            ArenaLadder.Reinsert(ranking, player, saved);
+        }
     }
 
     private IEnumerable<ArenaPlayer> DrainWaiting()
