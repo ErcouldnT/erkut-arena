@@ -280,16 +280,23 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
     // ---- round dongusu ---------------------------------------------------
 
+    /// <summary>
+    /// Round bitiminde her arenanin sonucunu yakalar.
+    ///
+    /// Siralama round BASINDA kuruluyor ama sonuc round SONUNDA okunmali:
+    /// prestart aninda motor pawn'lari sifirlamis olur ve "kim hayatta kaldi"
+    /// bilgisi kaybolur.
+    /// </summary>
     [GameEventHandler(HookMode.Post)]
-    public HookResult OnRoundPreStart(EventRoundPrestart @event, GameEventInfo info)
+    public HookResult OnRoundEnd(EventRoundEnd @event, GameEventInfo info)
     {
-        if (_arenas.Count == 0)
-            return HookResult.Continue;
-
-        var results = _arenas.Select(a => a.Resolve()).ToList();
-
-        foreach (var result in results.Where(r => r.Outcome == ArenaOutcome.Decided))
+        foreach (var arena in _arenas)
         {
+            var result = arena.CaptureResult();
+
+            if (result.Outcome != ArenaOutcome.Decided)
+                continue;
+
             _stats.RecordRound(result.Winner, result.Loser);
 
             // Skor bu oturuma ait ve bellekte; kalici istatistikten ayri
@@ -299,10 +306,19 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         }
 
         _match.CheckScores(_players.All);
-
-        // Round basi, birikenleri yazmak icin dogru an: oyun dongusunun en
-        // sakin noktasi ve veri en fazla bir round eskir.
         _stats.Flush();
+
+        return HookResult.Continue;
+    }
+
+    [GameEventHandler(HookMode.Post)]
+    public HookResult OnRoundPreStart(EventRoundPrestart @event, GameEventInfo info)
+    {
+        if (_arenas.Count == 0)
+            return HookResult.Continue;
+
+        // Sonuclar round sonunda yakalandi; burada yalnizca okunuyor.
+        var results = _arenas.Select(a => a.LastResult).ToList();
 
         var ranking = _ladder.BuildRanking(results, DrainWaiting());
         RestoreSavedPlacements(ranking);

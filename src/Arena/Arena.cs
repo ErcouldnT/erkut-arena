@@ -42,6 +42,17 @@ public sealed class Arena(int index, SpawnPair spawns)
 
     public RoundType? RoundType { get; private set; }
 
+    /// <summary>
+    /// Bu arenanin son round sonucu.
+    ///
+    /// Sonuc round BITERKEN yakalanip burada saklaniyor, siralama kurulurken
+    /// okunuyor. Ikisini ayirmak sart: siralama round basinda kuruluyor ve o
+    /// anda motor pawn'lari coktan sifirlamis oluyor, yani "kim hayatta kaldi"
+    /// sorusunun cevabi artik yok. Ilk surumde sonuc round basinda
+    /// hesaplaniyordu ve neredeyse her round berabere cikiyordu.
+    /// </summary>
+    public ArenaResult LastResult { get; private set; } = new(ArenaOutcome.Empty, null, null);
+
     public bool IsEmpty => SideA is null && SideB is null;
 
     public IEnumerable<ArenaPlayer> Players
@@ -58,6 +69,16 @@ public sealed class Arena(int index, SpawnPair spawns)
         SideA = null;
         SideB = null;
         RoundType = null;
+        LastResult = new ArenaResult(ArenaOutcome.Empty, null, null);
+    }
+
+    /// <summary>
+    /// Round bitiminde sonucu hesaplayip saklar. EventRoundEnd'den cagrilmali.
+    /// </summary>
+    public ArenaResult CaptureResult()
+    {
+        LastResult = Resolve();
+        return LastResult;
     }
 
     public void Assign(ArenaPlayer? a, ArenaPlayer? b, RoundType roundType)
@@ -71,7 +92,7 @@ public sealed class Arena(int index, SpawnPair spawns)
     }
 
     /// <summary>
-    /// Round bittiginde sonucu belirler.
+    /// Anlik durumdan sonucu hesaplar.
     ///
     /// Olcut hayatta kalmak, kill sayisi degil: 1v1'de ayakta kalan kazanir.
     /// Ikisi de ayakta ya da ikisi de olu ise berabere.
