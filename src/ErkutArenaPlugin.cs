@@ -3,6 +3,7 @@ using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
 using CounterStrikeSharp.API.Modules.Utils;
 using ErkutArena.Arena;
+using ErkutArena.Bots;
 using ErkutArena.Config;
 using ErkutArena.Data;
 using ErkutArena.Players;
@@ -33,8 +34,16 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private readonly Queue<ArenaPlayer> _waiting = new();
 
     private ArenaLadder _ladder = new(new LadderOptions());
+    private BotManager _bots = new(new BotOptions(), null!);
     private ArenaDatabase? _database;
     private string _currentMap = "";
+
+    /// <summary>
+    /// Sunucu warmup'ta mi. Bot yonetimi bu bilgiye gore duruyor.
+    /// </summary>
+    private bool InWarmup =>
+        Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
+            .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
 
     public void OnConfigParsed(ArenaConfig config)
     {
@@ -44,6 +53,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
     public override void Load(bool hotReload)
     {
+        _bots = new BotManager(Config.Bots, Logger);
+
         if (Config.Database.Enabled)
         {
             _database = new ArenaDatabase(Config.Database, Logger);
@@ -71,6 +82,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _arenas.Clear();
         _waiting.Clear();
         _players.Clear();
+        _bots.OnMapStart();
 
         // Varliklar harita yuklendikten hemen sonra hazir olmuyor; kisa bir
         // gecikme, arena tespitinin bos liste dondurmesini engelliyor.
@@ -120,9 +132,6 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         Server.ExecuteCommand("mp_teamcashawards 0");
         Server.ExecuteCommand("mp_playercashawards 0");
         Server.ExecuteCommand("sv_disable_radar 1");
-
-        if (Config.Bots.Enabled)
-            Server.ExecuteCommand($"bot_difficulty {Config.Bots.Difficulty}");
     }
 
     // ---- oyuncu yasam dongusu -------------------------------------------
@@ -147,7 +156,17 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         if (!controller.IsBot && _database is not null)
             Task.Run(async () => await LoadProfileAsync(player));
+
+        ReconcileBots();
     }
+
+    /// <summary>
+    /// Bot sayisini gozden gecirir. Bir kare bekliyoruz: baglanma ve ayrilma
+    /// olaylari sirasinda kayit henuz guncellenmemis olabiliyor ve yanlis
+    /// sayimla bot ekleyip hemen geri cekmeye yol aciyor.
+    /// </summary>
+    private void ReconcileBots() =>
+        Server.NextFrame(() => _bots.Reconcile(_players.All, InWarmup));
 
     private async Task LoadProfileAsync(ArenaPlayer player)
     {
@@ -221,6 +240,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         }
 
         _players.Remove(controller);
+        ReconcileBots();
     }
 
     // ---- round dongusu ---------------------------------------------------
@@ -239,6 +259,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             arena.Clear();
 
         AssignToArenas(ranking);
+        _bots.Reconcile(_players.All, InWarmup);
 
         return HookResult.Continue;
     }
