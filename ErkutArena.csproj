@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Sunucudaki CounterStrikeSharp .NET 10 runtime'i uzerinde kosuyor
+         (addons/counterstrikesharp/dotnet/host/fxr/10.0.3), bu yuzden net10.0
+         hedefliyoruz: ara katman yok, API'nin guncel surumu kullanilabiliyor. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+
+    <AssemblyName>ErkutArena</AssemblyName>
+    <RootNamespace>ErkutArena</RootNamespace>
+
+    <!-- CounterStrikeSharp eklentileri calisma aninda yuklenip bosaltilabiliyor;
+         bu bayrak olmadan hot reload calismaz. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+
+    <Version>0.1.0</Version>
+    <Authors>Erkut Tekoglu</Authors>
+    <Product>Erkut's Arena</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CounterStrikeSharp.API" Version="1.0.372" />
+    <!-- Veritabani: MariaDB. Dapper ham SQL'i nesnelere baglamak icin yeterli,
+         tam bir ORM'in agirligina gerek yok. -->
+    <PackageReference Include="MySqlConnector" Version="2.4.1" />
+    <PackageReference Include="Dapper" Version="2.1.66" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Dil dosyalari derleme ciktisiyla birlikte kopyalanir. -->
+    <None Include="lang\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

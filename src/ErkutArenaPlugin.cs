@@ -1,0 +1,334 @@
+using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Core.Attributes.Registration;
+using CounterStrikeSharp.API.Modules.Utils;
+using ErkutArena.Arena;
+using ErkutArena.Config;
+using ErkutArena.Data;
+using ErkutArena.Players;
+using ErkutArena.Rounds;
+using Microsoft.Extensions.Logging;
+
+namespace ErkutArena;
+
+/// <summary>
+/// Eklentinin giris noktasi.
+///
+/// Burasi bilerek ince tutuldu: is yapan siniflar ayri (ArenaDetector,
+/// ArenaLadder, ArenaDatabase, PlayerRegistry). Bu dosya sadece motorun
+/// olaylarini o bilesenlere baglayan kablo.
+/// </summary>
+public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
+{
+    public override string ModuleName => "Erkut's Arena";
+    public override string ModuleVersion => "0.1.0";
+    public override string ModuleAuthor => "Erkut Tekoglu";
+    public override string ModuleDescription => "Coklu arena 1v1 ladder modu.";
+
+    public ArenaConfig Config { get; set; } = new();
+
+    private readonly Random _random = new();
+    private readonly PlayerRegistry _players = new();
+    private readonly List<Arena.Arena> _arenas = [];
+    private readonly Queue<ArenaPlayer> _waiting = new();
+
+    private ArenaLadder _ladder = new(new LadderOptions());
+    private ArenaDatabase? _database;
+    private string _currentMap = "";
+
+    public void OnConfigParsed(ArenaConfig config)
+    {
+        Config = config;
+        _ladder = new ArenaLadder(config.Ladder);
+    }
+
+    public override void Load(bool hotReload)
+    {
+        if (Config.Database.Enabled)
+        {
+            _database = new ArenaDatabase(Config.Database, Logger);
+            Task.Run(async () => await _database.InitialiseAsync());
+        }
+
+        RegisterListener<Listeners.OnMapStart>(OnMapStart);
+        RegisterListener<Listeners.OnClientPutInServer>(OnClientPutInServer);
+        RegisterListener<Listeners.OnClientDisconnect>(OnClientDisconnect);
+
+        if (hotReload)
+        {
+            _currentMap = Server.MapName;
+            BuildArenas();
+            foreach (var controller in Utilities.GetPlayers().Where(IsHuman))
+                Register(controller);
+        }
+    }
+
+    // ---- harita yasam dongusu -------------------------------------------
+
+    private void OnMapStart(string mapName)
+    {
+        _currentMap = mapName;
+        _arenas.Clear();
+        _waiting.Clear();
+        _players.Clear();
+
+        // Varliklar harita yuklendikten hemen sonra hazir olmuyor; kisa bir
+        // gecikme, arena tespitinin bos liste dondurmesini engelliyor.
+        AddTimer(1.0f, BuildArenas);
+    }
+
+    private void BuildArenas()
+    {
+        var detection = ArenaDetector.Detect();
+
+        _arenas.Clear();
+        for (int i = 0; i < detection.Pairs.Count; i++)
+            _arenas.Add(new Arena.Arena(i, detection.Pairs[i]));
+
+        if (_arenas.Count == 0)
+        {
+            Logger.LogError(
+                "{0} haritasinda arena bulunamadi ({1}). Mod calismayacak.",
+                _currentMap, detection.Source);
+            return;
+        }
+
+        Logger.LogInformation(
+            "{0}: {1} arena kuruldu ({2}).", _currentMap, _arenas.Count, detection.Source);
+
+        ApplyServerSettings();
+    }
+
+    /// <summary>
+    /// Modun dogru calismasi icin gereken convar'lar.
+    ///
+    /// mp_timelimit ve mp_maxrounds AYNI ANDA sifir olamaz: o durumda CS2 macin
+    /// hicbir bitis kosulu olmadigini gorup maci basta bitmis sayiyor ve sunucu
+    /// kalici "game over"a dusuyor (bot eklenemiyor, oyuncu donuyor).
+    /// </summary>
+    private void ApplyServerSettings()
+    {
+        Server.ExecuteCommand("mp_autoteambalance 0");
+        Server.ExecuteCommand("mp_limitteams 0");
+        Server.ExecuteCommand("mp_maxrounds 0");
+        Server.ExecuteCommand("mp_timelimit 60");
+        Server.ExecuteCommand("mp_match_end_restart 1");
+        Server.ExecuteCommand("mp_match_end_changelevel 0");
+        Server.ExecuteCommand("mp_freezetime 0");
+        Server.ExecuteCommand("mp_warmuptime 300");
+        Server.ExecuteCommand("mp_autokick 0");
+        Server.ExecuteCommand("mp_teamcashawards 0");
+        Server.ExecuteCommand("mp_playercashawards 0");
+        Server.ExecuteCommand("sv_disable_radar 1");
+
+        if (Config.Bots.Enabled)
+            Server.ExecuteCommand($"bot_difficulty {Config.Bots.Difficulty}");
+    }
+
+    // ---- oyuncu yasam dongusu -------------------------------------------
+
+    private static bool IsHuman(CCSPlayerController? p) =>
+        p is { IsValid: true, IsBot: false, IsHLTV: false }
+        && p.Connected == PlayerConnectedState.Connected;
+
+    private void OnClientPutInServer(int slot)
+    {
+        var controller = Utilities.GetPlayerFromSlot(slot);
+        if (controller is null || !controller.IsValid)
+            return;
+
+        Register(controller);
+    }
+
+    private void Register(CCSPlayerController controller)
+    {
+        var player = _players.Add(controller);
+        _waiting.Enqueue(player);
+
+        if (!controller.IsBot && _database is not null)
+            Task.Run(async () => await LoadProfileAsync(player));
+    }
+
+    private async Task LoadProfileAsync(ArenaPlayer player)
+    {
+        var steamId = player.SteamId;
+        if (steamId is null || _database is null)
+            return;
+
+        await _database.TouchPlayerAsync(steamId.SteamId64, player.Name);
+
+        var profile = await _database.LoadProfileAsync(steamId.SteamId64, _currentMap);
+        if (profile is null)
+            return;
+
+        Server.NextFrame(() => ApplyProfile(player, profile));
+    }
+
+    private void ApplyProfile(ArenaPlayer player, PlayerProfile profile)
+    {
+        if (!player.IsValid || player.ProfileLoaded)
+            return;
+
+        player.ProfileLoaded = true;
+
+        if (!string.IsNullOrWhiteSpace(profile.EnabledRounds))
+        {
+            var ids = profile.EnabledRounds
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(s => int.TryParse(s, out int id) ? id : -1)
+                .Where(id => RoundCatalog.Find(id) is not null)
+                .ToHashSet();
+
+            if (ids.Count > 0)
+            {
+                player.EnabledRounds.Clear();
+                foreach (int id in ids)
+                    player.EnabledRounds.Add(id);
+            }
+        }
+
+        // Kaydedilmis arena sirasi yalnizca ayni haritada ve TTL icindeyse
+        // anlamli; bir hafta oncesinin sirasiyla tepeye donmek adaletsiz.
+        if (Config.Ladder.PersistPlacement
+            && profile.SavedPlacement is { } placement
+            && profile.SavedMap == _currentMap
+            && profile.SavedAt is { } savedAt
+            && (DateTime.UtcNow - savedAt).TotalMinutes <= Config.Ladder.PlacementTtlMinutes)
+        {
+            player.Placement = placement;
+            Logger.LogInformation("{0} kaydedilmis sirasina donuyor: arena {1}.", player.Name, placement + 1);
+        }
+    }
+
+    private void OnClientDisconnect(int slot)
+    {
+        var controller = Utilities.GetPlayerFromSlot(slot);
+        if (controller is null)
+            return;
+
+        var player = _players.Find(controller);
+        if (player is null)
+            return;
+
+        if (Config.Ladder.PersistPlacement
+            && _database is not null
+            && player.SteamId is { } steamId
+            && player.Placement is { } placement)
+        {
+            ulong id = steamId.SteamId64;
+            string map = _currentMap;
+            Task.Run(async () => await _database.SavePlacementAsync(id, map, placement));
+        }
+
+        _players.Remove(controller);
+    }
+
+    // ---- round dongusu ---------------------------------------------------
+
+    [GameEventHandler(HookMode.Post)]
+    public HookResult OnRoundPreStart(EventRoundPrestart @event, GameEventInfo info)
+    {
+        if (_arenas.Count == 0)
+            return HookResult.Continue;
+
+        var results = _arenas.Select(a => a.Resolve()).ToList();
+
+        var ranking = _ladder.BuildRanking(results, DrainWaiting());
+
+        foreach (var arena in _arenas)
+            arena.Clear();
+
+        AssignToArenas(ranking);
+
+        return HookResult.Continue;
+    }
+
+    private IEnumerable<ArenaPlayer> DrainWaiting()
+    {
+        while (_waiting.Count > 0)
+        {
+            var p = _waiting.Dequeue();
+            if (p.IsValid && !p.IsAfk)
+                yield return p;
+        }
+    }
+
+    private void AssignToArenas(List<ArenaPlayer> ranking)
+    {
+        var queue = new Queue<ArenaPlayer>(ranking);
+
+        foreach (var arena in _arenas)
+        {
+            if (queue.Count == 0)
+                break;
+
+            queue.TryDequeue(out var a);
+            queue.TryDequeue(out var b);
+
+            var roundType = RoundCatalog.Pick(a?.EnabledRounds, b?.EnabledRounds, _random);
+            arena.Assign(a, b, roundType);
+        }
+
+        // Arenaya sigmayanlar bekleme sirasina.
+        while (queue.Count > 0)
+            _waiting.Enqueue(queue.Dequeue());
+    }
+
+    [GameEventHandler(HookMode.Post)]
+    public HookResult OnPlayerSpawn(EventPlayerSpawn @event, GameEventInfo info)
+    {
+        var controller = @event.Userid;
+        if (controller is null || !controller.IsValid)
+            return HookResult.Continue;
+
+        var player = _players.Find(controller);
+        var arena = player is null ? null : FindArenaOf(player);
+        if (player is null || arena is null)
+            return HookResult.Continue;
+
+        // Bir kare bekle: motor dogus islemini bitirmeden isinlamak ve silah
+        // vermek gorunurde basarili olup etkisiz kaliyor.
+        Server.NextFrame(() => PlaceInArena(player, arena));
+
+        return HookResult.Continue;
+    }
+
+    private void PlaceInArena(ArenaPlayer player, Arena.Arena arena)
+    {
+        if (!player.IsValid || !player.Controller.PawnIsAlive)
+            return;
+
+        bool isSideA = ReferenceEquals(arena.SideA, player);
+        var pos = isSideA ? arena.Spawns.SideA : arena.Spawns.SideB;
+        var ang = isSideA ? arena.Spawns.AngleA : arena.Spawns.AngleB;
+
+        player.Controller.PlayerPawn.Value?.Teleport(pos, ang, new Vector(0, 0, 0));
+
+        GiveLoadout(player, arena.RoundType);
+    }
+
+    private static void GiveLoadout(ArenaPlayer player, RoundType? roundType)
+    {
+        if (roundType is null)
+            return;
+
+        var pawn = player.Controller.PlayerPawn.Value;
+        if (pawn is null)
+            return;
+
+        player.Controller.RemoveWeapons();
+        player.Controller.GiveNamedItem(CounterStrikeSharp.API.Modules.Entities.Constants.CsItem.Knife);
+
+        if (roundType.Primary is { } primary)
+            player.Controller.GiveNamedItem(primary);
+
+        if (roundType.Secondary is { } secondary)
+            player.Controller.GiveNamedItem(secondary);
+
+        if (roundType.Armor)
+            pawn.ArmorValue = 100;
+    }
+
+    private Arena.Arena? FindArenaOf(ArenaPlayer player) =>
+        _arenas.FirstOrDefault(a => ReferenceEquals(a.SideA, player) || ReferenceEquals(a.SideB, player));
+}
