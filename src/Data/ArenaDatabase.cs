@@ -8,6 +8,9 @@ namespace ErkutArena.Data;
 /// <summary>Leaderboard satiri.</summary>
 public sealed record LeaderboardEntry(string Name, int Kills, int Deaths, int RoundsWon, int BestPlacement);
 
+/// <summary>Bir oyuncunun istatistikleri.</summary>
+public sealed record PlayerStats(int Kills, int Deaths, int RoundsWon, int RoundsLost, int BestPlacement);
+
 /// <summary>Bir oyuncunun kalici kaydi.</summary>
 public sealed record PlayerProfile(
     string? EnabledRounds,
@@ -171,6 +174,28 @@ public sealed class ArenaDatabase(DatabaseOptions options, ILogger logger)
             rounds_lost    = rounds_lost + @lost,
             best_placement = LEAST(best_placement, @placement)
         """, new { sid = steamId, kills, deaths, won, lost, placement = placement ?? 999 });
+
+    /// <summary>Tek bir oyuncunun istatistikleri. Hic kaydi yoksa null.</summary>
+    public async Task<PlayerStats?> GetPlayerStatsAsync(ulong steamId)
+    {
+        if (!_ready) return null;
+
+        try
+        {
+            await using var db = new MySqlConnection(ConnectionString);
+            return await db.QuerySingleOrDefaultAsync<PlayerStats>($"""
+                SELECT kills AS Kills, deaths AS Deaths,
+                       rounds_won AS RoundsWon, rounds_lost AS RoundsLost,
+                       best_placement AS BestPlacement
+                FROM {T("stats")} WHERE steamid64 = @sid
+                """, new { sid = steamId });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Istatistik okunamadi ({0}): {1}", steamId, ex.Message);
+            return null;
+        }
+    }
 
     public async Task<List<LeaderboardEntry>> GetLeaderboardAsync(int limit)
     {

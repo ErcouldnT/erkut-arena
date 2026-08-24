@@ -4,6 +4,8 @@ using CounterStrikeSharp.API.Core.Attributes.Registration;
 using CounterStrikeSharp.API.Modules.Utils;
 using ErkutArena.Arena;
 using ErkutArena.Bots;
+using ErkutArena.Commands;
+using ErkutArena.Localization;
 using ErkutArena.Config;
 using ErkutArena.Data;
 using ErkutArena.Players;
@@ -38,6 +40,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private BotManager _bots = new(new BotOptions(), null!);
     private ArenaDatabase? _database;
     private StatsTracker _stats = new(new StatsOptions(), null);
+    private Chat _chat = null!;
     private string _currentMap = "";
 
     /// <summary>
@@ -64,6 +67,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         }
 
         _stats = new StatsTracker(Config.Stats, _database);
+        _chat = new Chat(Localizer);
+
+        new ArenaCommands(
+            this, Config.Commands, _chat, _players, _database, Config.Stats, QueuePositionOf)
+            .Register();
 
         RegisterListener<Listeners.OnMapStart>(OnMapStart);
         RegisterListener<Listeners.OnClientPutInServer>(OnClientPutInServer);
@@ -359,6 +367,17 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         if (roundType.Armor)
             pawn.ArmorValue = 100;
+    }
+
+    /// <summary>
+    /// Oyuncunun bekleme sirasindaki yeri. Arenada oynuyorsa null.
+    /// Queue bir kuyruk oldugu icin indeks aramak listeye cevirmeyi gerektiriyor;
+    /// komut nadiren cagrildigi icin sorun degil.
+    /// </summary>
+    private int? QueuePositionOf(ArenaPlayer player)
+    {
+        int index = _waiting.ToList().IndexOf(player);
+        return index < 0 ? null : index;
     }
 
     private Arena.Arena? FindArenaOf(ArenaPlayer player) =>

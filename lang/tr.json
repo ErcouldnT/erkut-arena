@@ -1,19 +1,15 @@
 {
   "prefix": "{silver}[ {lime}Erkut's ARENA {silver}]",
-
   "arena.round_start": "{silver}Arena {lime}{0}{silver} — rakip {lime}{1}{silver}, {lime}{2}{silver} roundu.",
   "arena.round_start_hud": "<div style=\"text-align:center;padding:10px\"><font color=\"#C0C0C0\" class=\"fontSize-l\">Arena</font><br><font color=\"#FFA500\" class=\"fontSize-xl\">{0}</font><br><font color=\"#C0C0C0\">{1}</font><br><font color=\"#FFA500\" class=\"fontSize-l\">{2}</font></div>",
   "arena.no_opponent": "{silver}Henüz rakip yok — birinin katılması bekleniyor.",
   "arena.promoted": "{lime}Arena {0}'e yükseldin.",
   "arena.demoted": "{lightred}Arena {0}'e düştün.",
-
   "queue.position": "{silver}Sırada {lime}{0}{silver}. kişisin.",
   "queue.not_queued": "{silver}Sırada değilsin.",
   "queue.joined": "{silver}Sıraya alındın, {lime}{0}{silver}. sıradasın.",
-
   "afk.enabled": "{silver}Artık AFK'sın. Dönmek için {gold}!{0}{silver} yaz.",
   "afk.disabled": "{silver}Tekrar hoş geldin — sıraya geri alındın.",
-
   "menu.rounds.title": "Round türleri",
   "menu.rounds.on": "{0} {lime}açık",
   "menu.rounds.off": "{0} {lightred}kapalı",
@@ -21,20 +17,15 @@
   "menu.guns.title": "Silah tercihleri",
   "menu.guns.selected": "{gold}{0} {lime}(seçili)",
   "menu.guns.available": "{gold}{0}",
-
   "stats.line": "{silver}Kill {lime}{0}{silver} · Ölüm {lime}{1}{silver} · Kazanılan round {lime}{2}{silver} · En iyi arena {lime}{3}",
   "stats.none": "{silver}Henüz istatistik yok — gerçek oyunculara karşı birkaç round oyna.",
   "stats.disabled": "{lightred}Bu sunucuda istatistik kapalı.",
-
   "top.header": "{lime}En iyi {0} oyuncu",
-  "top.line": "{silver}{0}. {lime}{1} {silver}— {0} galibiyet, {2} kill",
+  "top.line": "{silver}{0}. {lime}{1} {silver}— {2} galibiyet, {3} kill",
   "top.empty": "{silver}Sıralama henüz boş.",
-
   "match.score_limit": "{lime}{0} {silver}oyuncusu {lime}{1}{silver} puana ulaştı — maç bitti.",
-
   "common.player_only": "{lightred}Bu komutu yalnızca oyuncular kullanabilir.",
   "common.no_database": "{lightred}Bu özellik veritabanı gerektiriyor, yapılandırılmamış.",
-
   "round.rifle": "Tüfek",
   "round.pistol": "Tabanca",
   "round.deagle": "Deagle",
