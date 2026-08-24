@@ -43,6 +43,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private ArenaDatabase? _database;
     private StatsTracker _stats = new(new StatsOptions(), null);
     private ArenaSeating _seating = null!;
+    private GeoLocator? _geo;
     private Chat _chat = null!;
     private MatchWatcher _match = null!;
     private string _currentMap = "";
@@ -75,6 +76,10 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         _stats = new StatsTracker(Config.Stats, _database);
         _chat = new Chat(Localizer);
+
+        // Veritabani eklentinin kendi klasorunde aranir; yoksa ulke ve dil
+        // tespiti sessizce devre disi kalir.
+        _geo = new GeoLocator(Path.Combine(ModuleDirectory, "GeoLite2-Country.mmdb"), Logger);
         _seating = new ArenaSeating(this, _chat, () => _arenas.Count);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
 
@@ -304,7 +309,19 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
                 continue;
 
             if (_players.Find(controller) is null)
+            {
                 Register(controller);
+                continue;
+            }
+
+            // Profil yuklemesi baglanma aninda basarisiz olmus olabilir: o an
+            // Steam dogrulamasi bitmemis oluyor ve SteamID null donuyor,
+            // fonksiyon sessizce cikiyor. Sonuc, oyuncunun kaydedilmis
+            // tercihlerinin hic uygulanmamasi -- kaydediliyor ama geri
+            // gelmiyor. Her round basinda eksik kalanlari tamamliyoruz.
+            var known = _players.Find(controller)!;
+            if (!known.ProfileLoaded)
+                BeginLoadProfile(known);
         }
     }
 
@@ -313,8 +330,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         var player = _players.Add(controller);
         _waiting.Enqueue(player);
 
-        if (!controller.IsBot && _database is not null)
-            Task.Run(async () => await LoadProfileAsync(player));
+        if (!controller.IsBot)
+            ApplyGeoLocation(player);
+
+
+        BeginLoadProfile(player);
 
         ReconcileBots();
     }
@@ -327,19 +347,72 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private void ReconcileBots() =>
         Server.NextFrame(() => _bots.Reconcile(_players.All, InWarmup));
 
-    private async Task LoadProfileAsync(ArenaPlayer player)
+    /// <summary>
+    /// Oyuncunun ulkesini bulur, dilini ayarlar ve girisini duyurur.
+    ///
+    /// Dil ayari CounterStrikeSharp'in kendi kaydina yaziliyor, yani yalnizca
+    /// bu eklentinin degil ForPlayer kullanan HER eklentinin metinlerini
+    /// etkiliyor. Oyuncu isterse !lang ile ustune yazabilir -- otomatik tespit
+    /// bir varsayim, tercih degil.
+    /// </summary>
+    private void ApplyGeoLocation(ArenaPlayer player)
     {
-        var steamId = player.SteamId;
-        if (steamId is null || _database is null)
+        if (_geo is not { IsReady: true })
             return;
 
-        await _database.TouchPlayerAsync(steamId.SteamId64, player.Name);
+        var geo = _geo.Locate(player.Controller.IpAddress);
+        if (geo is null)
+            return;
 
-        var profile = await _database.LoadProfileAsync(steamId.SteamId64, _currentMap);
+        _chat.Broadcast("player.joined_from", player.Name, geo.CountryName);
+
+        string? language = CountryLanguages.For(geo.IsoCode);
+        if (language is null || player.SteamId is not { } steamId)
+            return;
+
+        if (PlayerLanguages.TrySetLanguage(steamId, language, Logger))
+            Logger.LogInformation("{0}: {1} -> dil {2}", player.Name, geo.IsoCode, language);
+    }
+
+    /// <summary>
+    /// Oyuncunun kalici kaydini yukler.
+    ///
+    /// SteamID ve isim PARAMETRE olarak geciliyor, icerde okunmuyor. Sebebi:
+    /// bu metot arka planda calisiyor ve oyun bellegine oyun thread'i disindan
+    /// erismek guvenilir degil -- AuthorizedSteamID orada null donuyor ve
+    /// fonksiyon sessizce cikiyordu. Belirtisi, oyuncularin kaydedilen
+    /// tercihlerinin hicbir zaman geri gelmemesi ve ea_players tablosunun bos
+    /// kalmasiydi; tek bir hata satiri bile cikmiyordu.
+    ///
+    /// Degerler cagiran tarafta, oyun thread'inde okunuyor.
+    /// </summary>
+    private async Task LoadProfileAsync(ArenaPlayer player, ulong steamId, string name, string map)
+    {
+        if (_database is null)
+            return;
+
+        await _database.TouchPlayerAsync(steamId, name);
+
+        var profile = await _database.LoadProfileAsync(steamId, map);
         if (profile is null)
             return;
 
         Server.NextFrame(() => ApplyProfile(player, profile));
+    }
+
+    /// <summary>
+    /// Profil yuklemesini oyun thread'inden guvenle baslatir.
+    /// </summary>
+    private void BeginLoadProfile(ArenaPlayer player)
+    {
+        if (_database is null || player.IsBot || player.SteamId is not { } steamId)
+            return;
+
+        ulong id = steamId.SteamId64;
+        string name = player.Name;
+        string map = _currentMap;
+
+        Task.Run(async () => await LoadProfileAsync(player, id, name, map));
     }
 
     private void ApplyProfile(ArenaPlayer player, PlayerProfile profile)

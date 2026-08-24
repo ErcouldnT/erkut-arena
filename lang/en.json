@@ -49,5 +49,6 @@
   "rank.sergeant_major": "Sgt. Major",
   "rank.sergeant": "Sergeant",
   "rank.corporal": "Corporal",
-  "rank.private": "Private"
+  "rank.private": "Private",
+  "player.joined_from": "{silver}{0} {silver}joined from {lime}{1}{silver}."
 }

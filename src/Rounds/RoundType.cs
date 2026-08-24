@@ -20,6 +20,11 @@ namespace ErkutArena.Rounds;
 /// Oyuncunun !guns ile secebilecegi ana silahlar. Bos ise bu roundda secim yok
 /// (AWP roundu AWP'dir, secenegi olmasi anlamsiz).
 /// </param>
+/// <param name="Weight">
+/// Bu turun secilme agirligi. Buyuk deger daha sik demek. Esit agirlik
+/// vermek her turu ayni sikilikta getiriyor ve bicak roundu tufek roundu
+/// kadar cikiyor -- oyuncularin cogu tufek oynamak istiyor.
+/// </param>
 public sealed record RoundType(
     int Id,
     string TranslationKey,
@@ -28,7 +33,8 @@ public sealed record RoundType(
     IReadOnlyList<CsItem>? Alternatives = null,
     bool Armor = true,
     bool Helmet = true,
-    bool EnabledByDefault = true)
+    bool EnabledByDefault = true,
+    int Weight = 10)
 {
     /// <summary>Bu roundda oyuncunun secim yapabilecegi silahlar.</summary>
     public IReadOnlyList<CsItem> Choices => Alternatives ?? [];
@@ -43,30 +49,33 @@ public static class RoundCatalog
 {
     public static readonly IReadOnlyList<RoundType> All =
     [
-        new(0, "round.rifle", CsItem.AK47, CsItem.Deagle,
+        // Agirliklar oyunun temposunu belirliyor: tufek roundu en sik, egzotik
+        // turler nadir. Toplam 100 olacak sekilde secildi, boylece degerler
+        // dogrudan yuzde olarak okunuyor.
+        new(0, "round.rifle", CsItem.AK47, CsItem.Deagle, Weight: 35,
             Alternatives: [CsItem.AK47, CsItem.M4A1S, CsItem.M4A4, CsItem.Galil, CsItem.Famas, CsItem.AUG, CsItem.SG553]),
 
-        new(1, "round.pistol", null, CsItem.USPS,
-            Alternatives: [CsItem.USPS, CsItem.Glock, CsItem.P250, CsItem.FiveSeven, CsItem.Tec9, CsItem.CZ75]),
+        new(1, "round.pistol", null, CsItem.USPS, Weight: 15,
+            Alternatives: [CsItem.USPS, CsItem.Glock, CsItem.P250, CsItem.FiveSeven, CsItem.Tec9, CsItem.CZ75, CsItem.P2000, CsItem.Elite, CsItem.Deagle, CsItem.Revolver]),
 
-        new(2, "round.deagle", null, CsItem.Deagle),
+        new(2, "round.deagle", null, CsItem.Deagle, Weight: 10),
 
-        new(3, "round.awp", CsItem.AWP, CsItem.Deagle),
+        new(3, "round.awp", CsItem.AWP, CsItem.Deagle, Weight: 10),
 
-        new(4, "round.scout", CsItem.SSG08, CsItem.Deagle),
+        new(4, "round.scout", CsItem.SSG08, CsItem.Deagle, Weight: 8),
 
-        new(5, "round.smg", CsItem.MP9, CsItem.Glock,
-            Alternatives: [CsItem.MP9, CsItem.MP7, CsItem.MP5SD, CsItem.UMP45, CsItem.P90, CsItem.Mac10]),
+        new(5, "round.smg", CsItem.MP9, CsItem.Glock, Weight: 10,
+            Alternatives: [CsItem.MP9, CsItem.MP7, CsItem.MP5SD, CsItem.UMP45, CsItem.P90, CsItem.Mac10, CsItem.Bizon]),
 
-        new(6, "round.shotgun", CsItem.Nova, CsItem.Glock,
-            Alternatives: [CsItem.Nova, CsItem.XM1014, CsItem.MAG7]),
+        new(6, "round.shotgun", CsItem.Nova, CsItem.Glock, Weight: 5,
+            Alternatives: [CsItem.Nova, CsItem.XM1014, CsItem.MAG7, CsItem.SawedOff]),
 
-        new(7, "round.lmg", CsItem.M249, CsItem.Glock,
+        new(7, "round.lmg", CsItem.M249, CsItem.Glock, Weight: 2,
             Alternatives: [CsItem.M249, CsItem.Negev]),
 
         // Bicak roundunda zirh yok: tek vurusla bitmesi gereken bir round,
         // zirh verirsek karsilikli birkac vurus gerekiyor ve tempo bozuluyor.
-        new(8, "round.knife", null, null, Armor: false, Helmet: false),
+        new(8, "round.knife", null, null, Armor: false, Helmet: false, Weight: 5),
     ];
 
     private static readonly Dictionary<int, RoundType> ById = All.ToDictionary(r => r.Id);
@@ -108,7 +117,30 @@ public static class RoundCatalog
             }
         }
 
-        var list = pool as IList<RoundType> ?? pool.ToList();
-        return list[random.Next(list.Count)];
+        return PickWeighted(pool as IList<RoundType> ?? pool.ToList(), random);
+    }
+
+    /// <summary>
+    /// Agirliklara gore rastgele bir tur secer.
+    ///
+    /// Duz rastgele secim her turu esit sikilikta getiriyordu; bicak roundu
+    /// tufek roundu kadar cikiyor ve sunucunun temposu dagiliyordu.
+    /// </summary>
+    private static RoundType PickWeighted(IList<RoundType> pool, Random random)
+    {
+        if (pool.Count == 0)
+            return All[0];
+
+        int total = pool.Sum(r => Math.Max(1, r.Weight));
+        int roll = random.Next(total);
+
+        foreach (var round in pool)
+        {
+            roll -= Math.Max(1, round.Weight);
+            if (roll < 0)
+                return round;
+        }
+
+        return pool[^1];
     }
 }

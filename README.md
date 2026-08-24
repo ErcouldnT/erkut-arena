@@ -89,6 +89,57 @@ Botlar varsayılan olarak **uzman** seviyededir. Zorluk harita başına bir kez 
 bot doğmadan önce uygulanır — CS2'de bot zorluğu doğduğu anda sabitlenir,
 sonradan `bot_difficulty` değiştirmek mevcut botu etkilemez.
 
+### Round türleri ve silahlar
+
+Her round türünün bir **ağırlığı** var; toplam 100 olacak şekilde seçildiği için
+doğrudan yüzde olarak okunur:
+
+| Round | % | Round | % |
+|---|---:|---|---:|
+| Tüfek | 35 | SMG | 10 |
+| Tabanca | 15 | Scout | 8 |
+| Deagle | 10 | Pompalı | 5 |
+| AWP | 10 | Bıçak | 5 |
+| | | LMG | 2 |
+
+Eşit dağıtım bıçak roundunu tüfek kadar sık getiriyordu ve sunucunun temposunu
+dağıtıyordu. Ağırlıklar `src/Rounds/RoundType.cs` içinde tek yerde.
+
+**Silah seçimi:** oyuncu `!guns` ile favorisini seçtiyse o gelir. Seçmediyse o
+turun seçenekleri arasından **rastgele** biri gelir — tercih belirtmemek
+"farketmez" demek, "hep aynı olsun" değil. Tabanca roundunda on farklı tabanca
+dolaşımdadır.
+
+### Rütbeler
+
+Arena sırası skor tablosunda klan etiketi olarak **askeri rütbe** şeklinde
+görünür: en üst arena Mareşal, en alt Er. Numara yerine rütbe kullanmak
+sıralamayı açıklama gerektirmeden okunur kılıyor.
+
+Rütbe listesi on beş kademeli ve arena indeksi buna orantılı eşlenir, yani
+harita sekiz arena da sunsa yirmi beş de sunsa uçlar sabit kalır.
+
+### Dil ve ülke
+
+Oyuncu bağlandığında IP'sinden ülkesi bulunur, dili buna göre ayarlanır ve
+girişi herkese duyurulur ("X, Türkiye ülkesinden bağlandı").
+
+Sorgu **sunucudan çıkmaz**: yerel bir MaxMind GeoLite2 veritabanı kullanılır.
+Ücretsiz IP servislerine HTTP atmak daha kolay olurdu ama her oyuncunun IP'sini
+üçüncü tarafa göndermek demekti.
+
+Ayar CounterStrikeSharp'ın kendi dil kaydına yazıldığı için sadece bu eklentinin
+değil, `ForPlayer` kullanan **her** eklentinin metinlerini etkiler. Oyuncu
+`!lang tr` ile üstüne yazabilir — otomatik tespit bir varsayım, tercih değil.
+
+Veritabanı dosyası yoksa özellik sessizce kapanır; herkes sunucu dilini görür.
+
+### Sohbet
+
+Sesli ve yazılı sohbet herkese açıktır: ölü, izleyici, karşı takım — ayrım yok.
+Çoklu arenada "takım" yalnızca motorun hasar kurallarını işletmesi için vardır;
+sohbeti bölmek sıra bekleyen oyuncuları kopartırdı.
+
 ### İstatistik
 
 Kill, ölüm, kazanılan round ve ulaşılan en iyi arena kaydedilir.
@@ -125,6 +176,7 @@ doğrudan tepeye dönmesi, aradaki herkesi haksız yere aşağı iter.
 | CounterStrikeSharp | 1.0.372+ | [GitHub](https://github.com/roflmuffin/CounterStrikeSharp) · [Releases](https://github.com/roflmuffin/CounterStrikeSharp/releases) · [Dokümanlar](https://docs.cssharp.dev/) |
 | .NET Runtime | 10.0 | CounterStrikeSharp'ın "with runtime" paketiyle gelir |
 | MariaDB | 11.x | [mariadb.org](https://mariadb.org/download/) · [Docker Hub](https://hub.docker.com/_/mariadb) — *opsiyonel* |
+| GeoLite2-Country | güncel | [MaxMind](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) — *opsiyonel, dil tespiti için* |
 
 Derlemek için ek olarak [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0).
 
@@ -185,6 +237,17 @@ game/csgo/addons/counterstrikesharp/plugins/ErkutArena/
         en.json
         tr.json
 ```
+
+İsteğe bağlı — ülke ve dil tespiti için GeoLite2 veritabanını da aynı klasöre
+koyun:
+
+```
+game/csgo/addons/counterstrikesharp/plugins/ErkutArena/
+    GeoLite2-Country.mmdb
+```
+
+[MaxMind](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) üzerinden
+ücretsiz hesapla indirilebilir. Dosya yoksa özellik sessizce kapanır.
 
 Sunucuyu yeniden başlatın. Yapılandırma ilk açılışta oluşur:
 
@@ -420,14 +483,46 @@ onu düşürür. Büyük haritalarda `sv_timeout` değerini yükseltin (örn. `1
 Kalıcı çözüm küçük harita seçmektir: 250 MB'lık bir harita, sunucuya rastgele
 denk gelen oyuncuyu kaybettirir.
 
+### Mod ilk rounddan sonra duruyor, mesajlar kesiliyor
+
+CounterStrikeSharp oyun olayı işleyicilerinde atılan istisnaları **yutuyor**.
+Round ataması yarıda kalır, duyuru çıkmaz, oyuncular olduğu yerde kalır ve
+logda tek satır hata görünmez.
+
+Belirti "bir kere eşleşiyoruz sonra bozuluyor" şeklindedir. Eklenti bu yüzden
+round işleyicilerini `try/catch` içine alıp istisnayı loglar — `Round basi
+hatasi` satırını arayın.
+
+Bilinen bir tuzak: botların SteamID'si yoktur, dolayısıyla onlar için
+`Localizer.ForPlayer` çağırmak istisna atar.
+
 ### Arena bulunamıyor
 
 ```
-<harita> haritasinda arena bulunamadi
+<harita>: arena bulunamadi
 ```
 
 Harita arena haritası olmayabilir ya da doğuş noktaları eşleştirme kuralına
 uymuyordur (arena içi mesafe, arenalar arası mesafeden küçük olmalı).
+
+Eklenti açılışta eşleştirmeyi ölçüp loglar:
+
+```
+Eslestirme olcumu -- arena ici: min 928 ort 928 max 928 | arenalar arasi: min 8512
+```
+
+Arena içi mesafe arenalar arasından büyükse eşleştirme güvenilir değildir ve
+uyarı basılır.
+
+### Oyuncular rastgele yerlerde doğuyor
+
+Teleport tabanlı haritalarda eklenti haritanın doğuş noktalarını silip
+teleport hedeflerinin konumlarında yenilerini yaratır. Bu işlem her tespitte
+tekrarlandığı için **silme** adımı şarttır; sadece devre dışı bırakmak her
+seferinde otuz iki nokta daha bırakır ve birkaç yeniden yüklemeden sonra
+haritada yüzlerce doğuş noktası olur. Motor bunlardan rastgele birini seçer.
+
+Log satırı kaç nokta silindiğini söyler; sayı her açılışta sabit kalmalıdır.
 
 ---
 
@@ -468,7 +563,10 @@ kendi hatasını yutar ve loglar.
   varsayımına dayanır. Bu kurala uymayan haritalarda eşleştirme yanlış olur.
 - Takım tabanlı round türleri (2v2, 3v3) yok.
 - Harita rotasyonu yok; tek harita üzerinde çalışır.
-- Oyuncu başına dil için ayrı bir yardımcı eklenti gerekir (yukarıya bakın).
+- Ülke→dil eşlemesi yalnızca çevirisi bulunan diller için tanımlıdır; listede
+  olmayan ülkeler sunucu diline düşer.
+- `EventRoundEnd` bu modda tetiklenmediği için round sonuçları ölüm
+  olaylarından türetilir.
 
 ---
 

@@ -49,5 +49,6 @@
   "rank.sergeant_major": "Başçavuş",
   "rank.sergeant": "Çavuş",
   "rank.corporal": "Onbaşı",
-  "rank.private": "Er"
+  "rank.private": "Er",
+  "player.joined_from": "{silver}{0} {silver}{lime}{1}{silver} ülkesinden bağlandı."
 }

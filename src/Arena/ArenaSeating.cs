@@ -161,14 +161,27 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
             new CCSPlayer_ItemServices(pawn.ItemServices.Handle).HasHelmet = roundType.Helmet;
     }
 
+    private static readonly Random Random = new();
+
+    /// <summary>
+    /// Oyuncunun bu round icin kullanacagi silahi secer.
+    ///
+    /// Tercih varsa o, YOKSA turun secenekleri arasindan RASTGELE biri.
+    /// Ilk surumde tercih yoksa hep varsayilan veriliyordu ve tabanca
+    /// roundunda herkes surekli USP aliyordu -- oysa tercih belirtmemek
+    /// "farketmez" demek, "hep ayni olsun" degil.
+    /// </summary>
     private static CsItem? ResolveChoice(ArenaPlayer player, RoundType roundType)
     {
-        if (!player.WeaponPreferences.TryGetValue(roundType.Id, out string? preferred))
-            return null;
+        if (player.WeaponPreferences.TryGetValue(roundType.Id, out string? preferred)
+            && Enum.TryParse(preferred, ignoreCase: true, out CsItem item)
+            && roundType.Choices.Contains(item))
+        {
+            return item;
+        }
 
-        if (!Enum.TryParse(preferred, ignoreCase: true, out CsItem item))
-            return null;
-
-        return roundType.Choices.Contains(item) ? item : null;
+        return roundType.Choices.Count > 0
+            ? roundType.Choices[Random.Next(roundType.Choices.Count)]
+            : null;
     }
 }
