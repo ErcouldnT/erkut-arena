@@ -93,11 +93,19 @@ public static class RoundCatalog
             if (shared.Count > 0)
                 pool = shared;
         }
-        else if (a is { Count: > 0 })
+        else
         {
-            var own = All.Where(r => a.Contains(r.Id)).ToList();
-            if (own.Count > 0)
-                pool = own;
+            // Tek oyuncu varsa onun tercihi gecerli -- hangisi oldugu fark
+            // etmez. Ilk surumde yalnizca a kontrol ediliyordu, yani rakipsiz
+            // kalan oyuncu B tarafindaysa tercihleri yok sayiliyordu.
+            var only = a is { Count: > 0 } ? a : b;
+
+            if (only is { Count: > 0 })
+            {
+                var own = All.Where(r => only.Contains(r.Id)).ToList();
+                if (own.Count > 0)
+                    pool = own;
+            }
         }
 
         var list = pool as IList<RoundType> ?? pool.ToList();

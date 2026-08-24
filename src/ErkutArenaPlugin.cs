@@ -464,8 +464,14 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
             _seating.Seat(arena);
 
-            Announce(arena, a, b, roundType);
-            Announce(arena, b, a, roundType);
+            // Duyuru bir kare geciktiriliyor: prestart aninda ekran gecis
+            // halinde ve mesaj kaybolabiliyor.
+            var (arenaRef, first, second, type) = (arena, a, b, roundType);
+            Server.NextFrame(() =>
+            {
+                Announce(arenaRef, first, second, type);
+                Announce(arenaRef, second, first, type);
+            });
         }
 
         // Arenaya sigmayanlar bekleme sirasina. Ayrica izleyiciye aliniyorlar:
