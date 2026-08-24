@@ -42,6 +42,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private BotManager _bots = new(new BotOptions(), null!);
     private ArenaDatabase? _database;
     private StatsTracker _stats = new(new StatsOptions(), null);
+    private ArenaSeating _seating = null!;
     private Chat _chat = null!;
     private MatchWatcher _match = null!;
     private string _currentMap = "";
@@ -71,6 +72,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         _stats = new StatsTracker(Config.Stats, _database);
         _chat = new Chat(Localizer);
+        _seating = new ArenaSeating(this);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
 
         var menus = new PreferencesMenu(_chat, SavePreferences);
@@ -391,6 +393,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             var roundType = RoundCatalog.Pick(a?.EnabledRounds, b?.EnabledRounds, _random);
             arena.Assign(a, b, roundType);
 
+            _seating.Seat(arena);
+
             Announce(arena, a, b, roundType);
             Announce(arena, b, a, roundType);
         }
@@ -414,73 +418,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         // Bir kare bekle: motor dogus islemini bitirmeden isinlamak ve silah
         // vermek gorunurde basarili olup etkisiz kaliyor.
-        Server.NextFrame(() => PlaceInArena(player, arena));
+        Server.NextFrame(() => ArenaSeating.PlaceAndEquip(player, arena));
 
         return HookResult.Continue;
-    }
-
-    private void PlaceInArena(ArenaPlayer player, Arena.Arena arena)
-    {
-        if (!player.IsValid || !player.Controller.PawnIsAlive)
-            return;
-
-        bool isSideA = ReferenceEquals(arena.SideA, player);
-        var pos = isSideA ? arena.Spawns.SideA : arena.Spawns.SideB;
-        var ang = isSideA ? arena.Spawns.AngleA : arena.Spawns.AngleB;
-
-        player.Controller.PlayerPawn.Value?.Teleport(pos, ang, new Vector(0, 0, 0));
-
-        GiveLoadout(player, arena.RoundType);
-    }
-
-    /// <summary>
-    /// Round turunun silahlarini verir.
-    ///
-    /// Oyuncunun !guns tercihi varsayilanin yerine gecer. Tercih dogrulaniyor:
-    /// katalog degisip bir silah listeden cikarsa eski kayit hala veritabaninda
-    /// duruyor olabilir ve gecersiz bir silah vermeye calismak sessiz bir
-    /// bosluga yol acar.
-    ///
-    /// Secimin hangi yuvaya gittigi round turune bagli: tufek roundunda ana
-    /// silahi, tabanca roundunda yan silahi degistirir. Ayrimi "bu roundun
-    /// varsayilan ana silahi var mi" sorusu belirliyor.
-    /// </summary>
-    private static void GiveLoadout(ArenaPlayer player, RoundType? roundType)
-    {
-        if (roundType is null)
-            return;
-
-        var pawn = player.Controller.PlayerPawn.Value;
-        if (pawn is null)
-            return;
-
-        player.Controller.RemoveWeapons();
-        player.Controller.GiveNamedItem(CsItem.Knife);
-
-        CsItem? chosen = ResolveChoice(player, roundType);
-
-        CsItem? primary = roundType.Primary is null ? null : (chosen ?? roundType.Primary);
-        CsItem? secondary = roundType.Primary is null ? (chosen ?? roundType.Secondary) : roundType.Secondary;
-
-        if (primary is { } p)
-            player.Controller.GiveNamedItem(p);
-
-        if (secondary is { } s)
-            player.Controller.GiveNamedItem(s);
-
-        pawn.ArmorValue = roundType.Armor ? 100 : 0;
-    }
-
-    /// <summary>Oyuncunun bu round icin sectigi silah, gecerliyse.</summary>
-    private static CsItem? ResolveChoice(ArenaPlayer player, RoundType roundType)
-    {
-        if (!player.WeaponPreferences.TryGetValue(roundType.Id, out string? preferred))
-            return null;
-
-        if (!Enum.TryParse(preferred, ignoreCase: true, out CsItem item))
-            return null;
-
-        return roundType.Choices.Contains(item) ? item : null;
     }
 
     /// <summary>
