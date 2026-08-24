@@ -310,8 +310,8 @@ karşılıklarını da içerir.
 | `!afk` | — | AFK moduna gir / çık |
 | `!top` | `!leaderboard`, `!siralama` | Leaderboard |
 | `!stats` | `!rank`, `!istatistik` | Kendi istatistiklerin |
-| `!guns` | `!gunpref`, `!silah` | Silah tercihleri *(yakında)* |
-| `!rounds` | `!roundpref`, `!round` | Round türü tercihleri *(yakında)* |
+| `!guns` | `!gunpref`, `!silah` | Silah tercihleri menüsü |
+| `!rounds` | `!roundpref`, `!round` | Round türü tercihleri menüsü |
 
 ---
 
@@ -468,7 +468,6 @@ kendi hatasını yutar ve loglar.
   varsayımına dayanır. Bu kurala uymayan haritalarda eşleştirme yanlış olur.
 - Takım tabanlı round türleri (2v2, 3v3) yok.
 - Harita rotasyonu yok; tek harita üzerinde çalışır.
-- `!guns` ve `!rounds` menüleri henüz uygulanmadı.
 - Oyuncu başına dil için ayrı bir yardımcı eklenti gerekir (yukarıya bakın).
 
 ---
