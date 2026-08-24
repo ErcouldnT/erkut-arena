@@ -281,6 +281,24 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     // ---- round dongusu ---------------------------------------------------
 
     /// <summary>
+    /// Yeni mac basladiginda oturum durumunu sifirlar.
+    ///
+    /// Skor limitine ulasildiginda harita degismiyor, mac yeniden basliyor.
+    /// Skorlari ve esik bayragini burada sifirlamazsak ikinci mac ilk roundda
+    /// yine bitmis sayilir.
+    /// </summary>
+    [GameEventHandler(HookMode.Post)]
+    public HookResult OnMatchStart(EventRoundAnnounceMatchStart @event, GameEventInfo info)
+    {
+        _match.OnMatchRestart();
+
+        foreach (var player in _players.All)
+            player.Score = 0;
+
+        return HookResult.Continue;
+    }
+
+    /// <summary>
     /// Round bitiminde her arenanin sonucunu yakalar.
     ///
     /// Siralama round BASINDA kuruluyor ama sonuc round SONUNDA okunmali:
@@ -344,6 +362,19 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     /// basinda goze carpiyor ama kayboluyor; sohbet kaydi geriye donup
     /// bakilabilir olmasini sagliyor.
     /// </summary>
+    /// <summary>
+    /// Oyuncuyu izleyiciye alir: arena disinda kalanlar haritada basibos
+    /// dolasmasin. Zaten izleyicideyse dokunmuyoruz -- gereksiz takim
+    /// degisimi ekranda titremeye yol aciyor.
+    /// </summary>
+    private static void Benchme(ArenaPlayer player)
+    {
+        if (!player.IsValid || player.Controller.Team == CsTeam.Spectator)
+            return;
+
+        player.Controller.ChangeTeam(CsTeam.Spectator);
+    }
+
     private void Announce(Arena.Arena arena, ArenaPlayer? player, ArenaPlayer? opponent, RoundType roundType)
     {
         if (player is null || !player.IsValid || player.IsBot)
@@ -384,14 +415,36 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         }
     }
 
-    private IEnumerable<ArenaPlayer> DrainWaiting()
+    /// <summary>
+    /// Bekleme sirasini bosaltir ve oynayabilecek olanlari dondurur.
+    ///
+    /// AFK olanlar siraya GERI konuyor. Ilk surumde kuyruktan cikarilip
+    /// hicbir yere yazilmiyorlardi: !afk ile geri donen oyuncu ne kuyrukta ne
+    /// arenada kaliyor ve yeniden baglanana kadar bir daha oynayamiyordu.
+    /// Gecersiz olanlar (kopmus baglanti) elenmeye devam ediyor.
+    /// </summary>
+    private List<ArenaPlayer> DrainWaiting()
     {
+        var ready = new List<ArenaPlayer>();
+        var stillWaiting = new List<ArenaPlayer>();
+
         while (_waiting.Count > 0)
         {
             var p = _waiting.Dequeue();
-            if (p.IsValid && !p.IsAfk)
-                yield return p;
+
+            if (!p.IsValid)
+                continue;
+
+            if (p.IsAfk)
+                stillWaiting.Add(p);
+            else
+                ready.Add(p);
         }
+
+        foreach (var p in stillWaiting)
+            _waiting.Enqueue(p);
+
+        return ready;
     }
 
     private void AssignToArenas(List<ArenaPlayer> ranking)
@@ -415,9 +468,18 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             Announce(arena, b, a, roundType);
         }
 
-        // Arenaya sigmayanlar bekleme sirasina.
+        // Arenaya sigmayanlar bekleme sirasina. Ayrica izleyiciye aliniyorlar:
+        // aksi halde haritada canli duruyorlar ve baskalarinin arenasina girip
+        // rounda mudahale edebiliyorlar.
         while (queue.Count > 0)
-            _waiting.Enqueue(queue.Dequeue());
+        {
+            var leftover = queue.Dequeue();
+            _waiting.Enqueue(leftover);
+            Benchme(leftover);
+        }
+
+        foreach (var afk in _waiting.Where(p => p.IsAfk))
+            Benchme(afk);
     }
 
     [GameEventHandler(HookMode.Post)]

@@ -26,6 +26,15 @@ public sealed class MatchWatcher(MatchOptions options, Chat chat, ILogger logger
     public void OnMapStart() => _ended = false;
 
     /// <summary>
+    /// Yeni mac basladiginda esik kontrolunu tekrar acar.
+    ///
+    /// Bayragi yalnizca harita basinda sifirlamak yetmiyordu: skor limitine
+    /// ulasinca harita degismiyor, mac yeniden basliyor -- yani bayrak acik
+    /// kaliyor ve IKINCI mac hicbir zaman bitmiyordu.
+    /// </summary>
+    public void OnMatchRestart() => _ended = false;
+
+    /// <summary>
     /// Round sonrasi skorlari kontrol eder. Esige ulasan varsa maci bitirir.
     /// </summary>
     public void CheckScores(IEnumerable<ArenaPlayer> players)
