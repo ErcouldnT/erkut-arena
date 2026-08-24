@@ -56,11 +56,17 @@ public sealed class ArenaLadder(LadderOptions options)
                     break;
 
                 case ArenaOutcome.Tie:
-                    // Berabere: varsayilan olarak ikisi de yerinde kalir.
-                    // Kalici ladder'da "bicak roundunda berabere kaldim, iki
-                    // basamak kaybettim" hissi cok sert.
-                    foreach (var p in TiePlayers(result))
-                        losers.Add(p);
+                    // Berabere biten oyuncular MUTLAKA siralamada kalmali.
+                    // Ilk surumde demote-both-on-tie kapaliyken hicbir yere
+                    // eklenmiyorlardi: "yerinde kalsin" yerine "kuyruktan
+                    // dussun" oluyordu ve arenaya atanmiyorlardi.
+                    //
+                    // Kazananlar listesine eklemek yerlerini yaklasik olarak
+                    // koruyor; kaybedenlere eklemek bir basamak dusuruyor.
+                    var side = options.DemoteBothOnTie ? losers : winners;
+
+                    if (result.Winner is not null) side.Add(result.Winner);
+                    if (result.Loser is not null) side.Add(result.Loser);
                     break;
             }
         }
@@ -87,14 +93,6 @@ public sealed class ArenaLadder(LadderOptions options)
         return [.. ranking.Where(p => p.IsValid).OrderBy(p => p.IsBot)];
     }
 
-    private IEnumerable<ArenaPlayer> TiePlayers(ArenaResult result)
-    {
-        if (!options.DemoteBothOnTie)
-            yield break;
-
-        if (result.Winner is not null) yield return result.Winner;
-        if (result.Loser is not null) yield return result.Loser;
-    }
 
     /// <summary>
     /// Geri donen oyuncuyu kaydedilmis sirasina yerlestirir.

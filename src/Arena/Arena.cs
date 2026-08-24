@@ -73,11 +73,41 @@ public sealed class Arena(int index, SpawnPair spawns)
     }
 
     /// <summary>
-    /// Round bitiminde sonucu hesaplayip saklar. EventRoundEnd'den cagrilmali.
+    /// Bu arenada bir olum oldugunu bildirir ve sonucu belirler.
+    ///
+    /// Sonuc round sonu olayindan DEGIL, olum olayindan turetiliyor.
+    /// EventRoundEnd bu kurulumda hic tetiklenmedi -- coklu arenada round tek
+    /// bir olumle bitmiyor ve motorun round sonu kavrami arenalarla
+    /// ortusmuyor. Olum olayi ise her zaman geliyor.
+    ///
+    /// Bu ayni zamanda daha dogru: her arena kendi kavgasi bitince kendi
+    /// sonucunu aliyor, komsu arenalarin ne yaptigindan bagimsiz.
     /// </summary>
-    public ArenaResult CaptureResult()
+    public void MarkDeath(ArenaPlayer victim)
     {
-        LastResult = Resolve();
+        // Ilk olum belirleyici. Sonrakiler (round icinde yeniden dogup tekrar
+        // olme) sonucu degistirmemeli, yoksa son olen kaybeden sayilir.
+        if (LastResult.Outcome != ArenaOutcome.Empty)
+            return;
+
+        ArenaPlayer? winner =
+            ReferenceEquals(victim, SideA) ? SideB :
+            ReferenceEquals(victim, SideB) ? SideA : null;
+
+        LastResult = winner is null
+            ? new ArenaResult(ArenaOutcome.Tie, SideA, SideB)
+            : new ArenaResult(ArenaOutcome.Decided, winner, victim);
+    }
+
+    /// <summary>
+    /// Round basinda, hic olum kaydedilmemis arenalar icin sonucu tamamlar.
+    /// Kimse olmediyse berabere ya da rakipsiz demektir.
+    /// </summary>
+    public ArenaResult FinaliseResult()
+    {
+        if (LastResult.Outcome == ArenaOutcome.Empty)
+            LastResult = Resolve();
+
         return LastResult;
     }
 
@@ -111,8 +141,12 @@ public sealed class Arena(int index, SpawnPair spawns)
         bool aAlive = a.Controller.PawnIsAlive;
         bool bAlive = b.Controller.PawnIsAlive;
 
+        // Berabere sonucunda Winner/Loser alanlari "iki katilimci" anlamina
+        // geliyor. Bos birakmak, siralama kurulurken bu oyuncularin izini
+        // kaybettiriyordu: berabere biten arenadaki herkes kuyruktan dusuyor
+        // ve hicbir arenaya atanmiyordu.
         if (aAlive == bAlive)
-            return new ArenaResult(ArenaOutcome.Tie, null, null);
+            return new ArenaResult(ArenaOutcome.Tie, a, b);
 
         return aAlive
             ? new ArenaResult(ArenaOutcome.Decided, a, b)

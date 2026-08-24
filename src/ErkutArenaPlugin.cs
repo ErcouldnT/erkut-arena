@@ -418,6 +418,35 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     // ---- round dongusu ---------------------------------------------------
 
     /// <summary>
+    /// Round basladiginda herkesi arenasina yerlestirir.
+    ///
+    /// Yalnizca dogus olayina ve zamanlayiciya guvenmek yetmiyordu: bot ilk
+    /// round karsiya geliyor, oldukten sonraki roundlarda haritanin baska bir
+    /// yerinde beliriyordu. Dogus olayi round atamasindan once gelebiliyor
+    /// (o anda arena henuz yok) ve atamadan sonraki zamanlayici da her zaman
+    /// dogru ani yakalamiyor.
+    ///
+    /// Round basi kesin bir nokta: atama yapilmis, oyuncular dogmus. Burada
+    /// yeniden yerlestirmek her iki bosluğu da kapatiyor.
+    /// </summary>
+    [GameEventHandler(HookMode.Post)]
+    public HookResult OnRoundStart(EventRoundStart @event, GameEventInfo info)
+    {
+        foreach (var arena in _arenas)
+        {
+            foreach (var player in arena.Players)
+            {
+                var target = arena;
+                var who = player;
+                Server.NextFrame(() => ArenaSeating.PlaceAndEquip(who, target));
+            }
+        }
+
+        return HookResult.Continue;
+    }
+
+
+    /// <summary>
     /// Yeni mac basladiginda oturum durumunu sifirlar.
     ///
     /// Skor limitine ulasildiginda harita degismiyor, mac yeniden basliyor.
@@ -435,30 +464,37 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         return HookResult.Continue;
     }
 
-    /// <summary>
-    /// Round bitiminde her arenanin sonucunu yakalar.
-    ///
-    /// Siralama round BASINDA kuruluyor ama sonuc round SONUNDA okunmali:
-    /// prestart aninda motor pawn'lari sifirlamis olur ve "kim hayatta kaldi"
-    /// bilgisi kaybolur.
-    /// </summary>
+
     [GameEventHandler(HookMode.Post)]
-    public HookResult OnRoundEnd(EventRoundEnd @event, GameEventInfo info)
+    public HookResult OnRoundPreStart(EventRoundPrestart @event, GameEventInfo info)
+    {
+        try { return RoundPreStartCore(); }
+        catch (Exception ex)
+        {
+            // Olay isleyicisinde atilan istisna CounterStrikeSharp tarafindan
+            // yutuluyor: atama yapilmiyor, duyuru cikmiyor, oyuncular oldugu
+            // yerde kaliyor ve logda tek satir hata yok. Yakalayip yazmak,
+            // sessiz basarisizligi gorunur kiliyor.
+            Logger.LogError("Round basi hatasi: {0}\n{1}", ex.Message, ex.StackTrace);
+            return HookResult.Continue;
+        }
+    }
+
+    private HookResult RoundPreStartCore()
     {
         if (!EnsureArenas())
             return HookResult.Continue;
 
-        foreach (var arena in _arenas)
+        SyncPlayers();
+
+        // Sonuclar round boyunca olum olaylarindan birikti; olum olmayan
+        // arenalar burada tamamlaniyor (berabere ya da rakipsiz).
+        var results = _arenas.Select(a => a.FinaliseResult()).ToList();
+
+        foreach (var result in results.Where(r => r.Outcome == ArenaOutcome.Decided))
         {
-            var result = arena.CaptureResult();
-
-            if (result.Outcome != ArenaOutcome.Decided)
-                continue;
-
             _stats.RecordRound(result.Winner, result.Loser);
 
-            // Skor bu oturuma ait ve bellekte; kalici istatistikten ayri
-            // tutuluyor cunku esik "bu macta" kac puan aldigini soruyor.
             if (result.Winner is not null)
                 result.Winner.Score++;
         }
@@ -466,22 +502,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _match.CheckScores(_players.All);
         _stats.Flush();
 
-        return HookResult.Continue;
-    }
-
-    [GameEventHandler(HookMode.Post)]
-    public HookResult OnRoundPreStart(EventRoundPrestart @event, GameEventInfo info)
-    {
-        if (!EnsureArenas())
-            return HookResult.Continue;
-
-        SyncPlayers();
-
-        // Sonuclar round sonunda yakalandi; burada yalnizca okunuyor.
-        var results = _arenas.Select(a => a.LastResult).ToList();
-
         var ranking = _ladder.BuildRanking(results, DrainWaiting());
         RestoreSavedPlacements(ranking);
+
 
         foreach (var arena in _arenas)
             arena.Clear();
@@ -694,6 +717,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             return HookResult.Continue;
 
         _stats.RecordDeath(_players.Find(@event.Attacker), victim);
+
+        FindArenaOf(victim)?.MarkDeath(victim);
 
         return HookResult.Continue;
     }

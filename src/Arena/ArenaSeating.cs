@@ -51,17 +51,6 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
                 player.Controller.Respawn();
             }
         });
-
-        // Yerlestirmeyi yalnizca dogus olayina birakmak yetmiyor: bot round
-        // atamasindan ONCE dogmus olabiliyor, o anda arenasi henuz yok ve
-        // dogus olayi hicbir sey yapmadan geciyor. Sonuc, botun haritanin
-        // rastgele bir noktasinda kalmasi. Atamadan sonra bir kez daha
-        // yerlestirerek bu bosluk kapatiliyor.
-        plugin.AddTimer(1.2f, () =>
-        {
-            if (player.IsValid && player.Controller.PawnIsAlive)
-                PlaceAndEquip(player, arena);
-        });
     }
 
     /// <summary>

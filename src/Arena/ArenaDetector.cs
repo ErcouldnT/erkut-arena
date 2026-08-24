@@ -50,10 +50,10 @@ public static class ArenaDetector
 
             var pairs = PairByProximity(points);
 
-            DisableMapSpawns();
+            int removed = RemoveAllSpawnPoints();
             ReplaceTeleportsWithSpawns(teleports, pairs);
 
-            return new Result(pairs, $"{teleports.Count} teleport hedefi");
+            return new Result(pairs, $"{teleports.Count} teleport hedefi, {removed} eski dogus noktasi silindi");
         }
 
         var spawns = CollectSpawnPoints();
@@ -61,21 +61,35 @@ public static class ArenaDetector
     }
 
     /// <summary>
-    /// Haritanin kendi dogus noktalarini kapatir.
+    /// Butun dogus noktalarini siler ve kac tane silindigini dondurur.
     ///
-    /// Silmek yerine kapatiyoruz: silmek geri alinamaz ve harita degisimine
-    /// kadar surer, kapatmak ise motorun onlari secmemesi icin yeterli.
+    /// Kapatmak (SetDisabled) yerine SILMEK gerekiyor ve sebebi tekrar
+    /// calistirilabilirlik: bu metot her tespitte calisiyor (harita basi,
+    /// eklenti yeniden yuklemesi). Kapatip yenilerini eklemek her seferinde
+    /// 32 nokta daha birakiyor; birkac yeniden yuklemeden sonra haritada
+    /// yuzlerce dogus noktasi oluyor ve motor oyuncuyu bunlardan rastgele
+    /// birine doguruyor. Belirti: oyuncular ayni arenaya atansa bile
+    /// haritanin farkli koselerinde beliriyor.
+    ///
+    /// Silip yeniden yaratmak, kac kez calisirsa calissin sonucu ayni birakiyor.
     /// </summary>
-    private static void DisableMapSpawns()
+    private static int RemoveAllSpawnPoints()
     {
+        int count = 0;
+
         foreach (string name in new[] { "info_player_terrorist", "info_player_counterterrorist" })
         {
             foreach (var spawn in Utilities.FindAllEntitiesByDesignerName<SpawnPoint>(name))
             {
-                if (spawn.IsValid)
-                    spawn.AcceptInput("SetDisabled");
+                if (!spawn.IsValid)
+                    continue;
+
+                spawn.Remove();
+                count++;
             }
         }
+
+        return count;
     }
 
     /// <summary>

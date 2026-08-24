@@ -21,8 +21,24 @@ namespace ErkutArena.Localization;
 /// </summary>
 public sealed class Chat(IStringLocalizer localizer)
 {
+    /// <summary>
+    /// Metni oyuncunun dilinde uretir.
+    ///
+    /// BOTLAR ICIN ForPlayer CAGIRILAMAZ: dil cozumu oyuncunun SteamID'sine
+    /// bakiyor ve botlarin SteamID'si yok, cagri "Parameter 'id'" istisnasi
+    /// atiyor. Istisna bir oyun olayi isleyicisinin ortasinda atildiginda
+    /// CounterStrikeSharp onu yutuyor -- round atamasi yarida kaliyor, duyuru
+    /// cikmiyor, oyuncular oldugu yerde kaliyor ve logda hicbir sey gorunmuyor.
+    /// Bu tam olarak yasandi: rutbeler eklenince bot etiketi de ForPlayer'dan
+    /// gecmeye basladi ve mod ikinci roundda durdu.
+    ///
+    /// Botlar icin sunucu dili kullaniliyor; zaten kimse onlarin diliyle
+    /// ilgilenmiyor, etiketleri baskalarinin skor tablosunda gorunuyor.
+    /// </summary>
     public string Text(CCSPlayerController player, string key, params object[] args) =>
-        localizer.ForPlayer(player, key, args);
+        player.IsBot || player.AuthorizedSteamID is null
+            ? localizer[key, args]
+            : localizer.ForPlayer(player, key, args);
 
     /// <summary>Prefix'li sohbet mesaji.</summary>
     public void Send(CCSPlayerController? player, string key, params object[] args)
@@ -30,8 +46,8 @@ public sealed class Chat(IStringLocalizer localizer)
         if (player is null || !player.IsValid || player.IsBot)
             return;
 
-        string prefix = localizer.ForPlayer(player, "prefix");
-        string body = localizer.ForPlayer(player, key, args);
+        string prefix = Text(player, "prefix");
+        string body = Text(player, key, args);
 
         player.PrintToChat($" {prefix} {body}");
     }
@@ -45,7 +61,7 @@ public sealed class Chat(IStringLocalizer localizer)
         if (player is null || !player.IsValid || player.IsBot)
             return;
 
-        player.PrintToCenterHtml(localizer.ForPlayer(player, key, args));
+        player.PrintToCenterHtml(Text(player, key, args));
     }
 
     /// <summary>
