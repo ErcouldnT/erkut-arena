@@ -13,16 +13,15 @@ namespace ErkutArena.Players;
 /// GORUNMUYOR. Oyunun akisi sirasinda kimin kimi oldurdugu oradan okunuyor ve
 /// rutbe orada gorunmezse pratikte hic gorunmuyor. Adi degistirmek tek yol.
 ///
-/// SUSLEME SERVER DILINDE uretiliyor, oyuncunun kendi dilinde degil. Klan
-/// etiketi ve sohbet metni okuyanin dilinde uretilebiliyor cunku her istemci
-/// kendi kopyasini goruyor; ad ise tek bir deger ve HERKES ayni seyi goruyor.
-/// Oyuncunun dilinde uretmek, rutbeyi baskalarina o oyuncunun dilinde
-/// gosterirdi.
+/// RUTBE OYUNCUNUN KENDI DILINDE uretiliyor. Ad tek bir ag degiskeni, yani
+/// okuyana gore degistirilemiyor -- bir dil secmek zorundayiz. Secim,
+/// oyuncunun kendi dili: Turk oyuncu "Onbasi", Rus oyuncu "Ефрейтор" tasiyor.
+/// Herkesi sunucu diline sabitlemek, oyuncunun kendi rutbesini kendi
+/// ekraninda yabanci bir dilde gormesi demekti.
 /// </summary>
 public sealed class NameTags(Chat chat)
 {
-    private const string Separator = " | ";
-    private const string AfkPrefix = "[AFK] ";
+    private const string AfkTag = "[AFK]";
 
     /// <summary>
     /// Oyuncunun adini gereken susle yeniden yazar.
@@ -54,34 +53,61 @@ public sealed class NameTags(Chat chat)
 
     private string Compose(ArenaPlayer player)
     {
-        string rank = chat.ServerText(RankLadder.KeyForPoints(player.Points));
+        // Oyuncunun kendi dilinde: adin tasidigi rutbe onun rutbesi.
+        string rank = chat.Text(player.Controller, RankLadder.KeyForPoints(player.Points));
 
-        string suffix = player.RankPosition is { } position
-            ? $"{Separator}{rank} #{position}"
-            : $"{Separator}{rank}";
+        string badge = player.RankPosition is { } position
+            ? $"[{rank} #{position}]"
+            : $"[{rank}]";
 
+        // Rutbe ADIN ONUNDE. Kill feed adi soldan kirpiyor; sonda duran bir
+        // rutbe uzun adlarda hic gorunmuyordu.
         return player.IsAfk
-            ? AfkPrefix + player.BaseName + suffix
-            : player.BaseName + suffix;
+            ? $"{AfkTag}{badge} {player.BaseName}"
+            : $"{badge} {player.BaseName}";
+    }
+
+    /// <summary>
+    /// Susleri butun oyunculardan kaldirir.
+    ///
+    /// Eklenti bosaltilirken cagriliyor. ASIL KORUMA BU: susleme adin icinde
+    /// durdugu icin, eklenti suslenmis adlarin uzerine yeniden yuklenirse ham
+    /// ad artik hicbir yerde yazili degil ve metinden geri cikarmak tahmine
+    /// dayaniyor. Cikarken temizlemek, o tahmini hic gerekmez kiliyor.
+    /// </summary>
+    public void RestoreAll(IEnumerable<ArenaPlayer> players)
+    {
+        foreach (var player in players)
+        {
+            if (!player.IsValid || player.BaseName.Length == 0)
+                continue;
+
+            player.Controller.PlayerName = player.BaseName;
+            player.AppliedName = "";
+            Utilities.SetStateChanged(player.Controller, "CCSPlayerController", "m_iszPlayerName");
+        }
     }
 
     /// <summary>
     /// Suslenmis bir addan ham adi cikarir.
     ///
-    /// Idempotent olmasi sart: bu metot suslenmis, suslenmemis ve iki kez
-    /// suslenmis adlarla cagrilabiliyor ve hepsinde ayni sonucu vermeli.
-    /// Aksi halde her eklenti yuklemesinde ad bir kat daha uzardi.
+    /// YEDEK YOL. Normalde <see cref="RestoreAll"/> cikista temizliyor ve bu
+    /// hic gerekmiyor; burasi eklentinin duzgun bosaltilmadigi durumlar icin.
+    ///
+    /// Idempotent olmasi sart: suslenmis, suslenmemis ve iki kez suslenmis
+    /// adlarla cagrilabiliyor, hepsinde ayni sonucu vermeli. Aksi halde her
+    /// yuklemede ad bir kat daha uzardi.
+    ///
+    /// BASTAKI KOSELI PARANTEZLERI ATIYOR. Adi "[EU] Nick" olan bir oyuncu bu
+    /// yedek yola duserse etiketini kaybeder -- kabul edilen risk, cunku
+    /// alternatif rutbenin ust uste birikmesi ve adin buyumesi.
     /// </summary>
     public static string Strip(string name)
     {
-        string result = name;
+        string result = name.Trim();
 
-        while (result.StartsWith(AfkPrefix, StringComparison.Ordinal))
-            result = result[AfkPrefix.Length..];
-
-        int cut = result.IndexOf(Separator, StringComparison.Ordinal);
-        if (cut >= 0)
-            result = result[..cut];
+        while (result.StartsWith('[') && result.IndexOf(']') > 0)
+            result = result[(result.IndexOf(']') + 1)..].TrimStart();
 
         return result.Trim();
     }

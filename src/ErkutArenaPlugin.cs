@@ -201,6 +201,20 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         }
     }
 
+    /// <summary>
+    /// Eklenti bosaltilirken oyuncularin adlarini eski haline getirir.
+    ///
+    /// Rutbe adin ICINDE duruyor. Temizlemeden cikarsak suslenmis ad sunucuda
+    /// kalir ve bir sonraki yukleme onu ham ad sanar -- her yuklemede bir kat
+    /// daha birikirdi. Metinden geri cikarmak da mumkun ama tahmine dayaniyor;
+    /// burada temizlemek o tahmini gereksiz kiliyor.
+    /// </summary>
+    public override void Unload(bool hotReload)
+    {
+        _names.RestoreAll(_players.All);
+        base.Unload(hotReload);
+    }
+
     // ---- harita yasam dongusu -------------------------------------------
 
     private void OnMapStart(string mapName)
@@ -636,7 +650,12 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             return;
 
         ulong id = steamId.SteamId64;
-        string name = player.Name;
+
+        // Ad her ihtimale karsi temizlenerek yaziliyor. Karsilastirma zaten
+        // SteamID uzerinden -- butun tablolarin birincil anahtari o -- ama
+        // gorunen ad da ham olmali: suslenmis bir ad kaydetmek, oyuncunun
+        // adini leaderboard'da her rutbe atlayisinda degismis gosterirdi.
+        string name = NameTags.Strip(player.Name);
         string map = _currentMap;
 
         Task.Run(async () => await LoadProfileAsync(player, id, name, map));
