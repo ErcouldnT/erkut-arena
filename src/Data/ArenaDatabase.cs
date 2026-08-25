@@ -210,6 +210,36 @@ public sealed class ArenaDatabase(DatabaseOptions options, ILogger logger)
         }
     }
 
+    /// <summary>
+    /// Verilen oyuncularin kalici siralamadaki yerleri (1 = birinci).
+    ///
+    /// TEK SORGU. Oyuncu basina sormak, dolu bir sunucuda her tazelemede
+    /// onlarca gidis donus demek; hepsini tek seferde almak ayni bilgiyi bir
+    /// sorguda veriyor.
+    /// </summary>
+    public async Task<Dictionary<ulong, int>> GetRankPositionsAsync(IReadOnlyCollection<ulong> steamIds)
+    {
+        if (!_ready || steamIds.Count == 0) return [];
+
+        try
+        {
+            await using var db = new MySqlConnection(ConnectionString);
+            var rows = await db.QueryAsync<(ulong SteamId, int Position)>($"""
+                SELECT  s1.steamid64 AS SteamId,
+                        1 + (SELECT COUNT(*) FROM {T("stats")} s2 WHERE s2.points > s1.points) AS Position
+                FROM    {T("stats")} s1
+                WHERE   s1.steamid64 IN @ids
+                """, new { ids = steamIds });
+
+            return rows.ToDictionary(r => r.SteamId, r => r.Position);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Siralama pozisyonlari okunamadi: {0}", ex.Message);
+            return [];
+        }
+    }
+
     public async Task<List<LeaderboardEntry>> GetLeaderboardAsync(int limit)
     {
         if (!_ready) return [];

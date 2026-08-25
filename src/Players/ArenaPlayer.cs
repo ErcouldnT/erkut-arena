@@ -40,7 +40,34 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
         Controller is { IsValid: true, IsHLTV: false }
         && Controller.Connected == PlayerConnectedState.Connected;
 
-    public string Name => Controller.IsValid ? Controller.PlayerName : "?";
+    /// <summary>
+    /// Oyuncunun SUSLENMEMIS adi.
+    ///
+    /// Rutbe ve AFK isareti oyuncunun adinin ICINE yaziliyor (klan etiketi
+    /// kill feed'de gorunmuyor), yani Controller.PlayerName artik ham ad
+    /// degil. Duyurularda, veritabaninda ve log'da kullanilmasi gereken ad
+    /// bu -- suslenmis adi kaydetmek, oyuncunun adini her rutbe atlayisinda
+    /// degismis gostermek demek.
+    ///
+    /// Ilk susleme aninda yakalaniyor. Eklenti suslenmis adlarin uzerine
+    /// yeniden yuklenirse yakalanan deger de suslenmis olurdu; bu yuzden
+    /// yakalama <see cref="NameTags.Strip"/> uzerinden geciyor.
+    /// </summary>
+    public string BaseName { get; set; } = "";
+
+    public string Name =>
+        BaseName.Length > 0 ? BaseName
+        : Controller.IsValid ? Controller.PlayerName
+        : "?";
+
+    /// <summary>
+    /// Kalici siralamadaki yeri (1 = birinci). Bilinmiyorsa null.
+    /// Veritabanindan periyodik olarak tazeleniyor.
+    /// </summary>
+    public int? RankPosition { get; set; }
+
+    /// <summary>En son yazilan suslenmis ad; gereksiz yazmayi onluyor.</summary>
+    public string AppliedName { get; set; } = "";
 
     /// <summary>AFK oyuncu ladder'dan cikarilip bekleme sirasina alinir.</summary>
     public bool IsAfk { get; set; }

@@ -40,6 +40,16 @@ public sealed class Chat(IStringLocalizer localizer)
             ? localizer[key, args]
             : localizer.ForPlayer(player, key, args);
 
+    /// <summary>
+    /// Metni SUNUCU dilinde uretir, okuyanin dilinde degil.
+    ///
+    /// Herkesin ayni degeri gordugu yerler icin: oyuncu adi tek bir deger ve
+    /// butun istemcilere ayni sekilde gidiyor. Oyuncunun kendi dilinde
+    /// uretmek, onun rutbesini baskalarina anlamadiklari bir dilde
+    /// gosterirdi.
+    /// </summary>
+    public string ServerText(string key, params object[] args) => localizer[key, args];
+
     /// <summary>Prefix'li sohbet mesaji.</summary>
     public void Send(CCSPlayerController? player, string key, params object[] args)
     {

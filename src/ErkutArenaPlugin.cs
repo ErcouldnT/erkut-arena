@@ -52,6 +52,10 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private WarmupDirector _warmup = null!;
     private readonly NoScopeGuard _noScope = new();
     private readonly RoundConvars _roundConvars = new();
+    private NameTags _names = null!;
+
+    /// <summary>Siralama pozisyonlarinin en son tazelendigi an.</summary>
+    private float _positionsRefreshed;
     private string _currentMap = "";
 
     /// <summary>
@@ -142,8 +146,13 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         {
             Bench = BenchAndForfeit,
             Enqueue = EnqueueWaiting,
+
+            // AFK isareti adin basinda duruyor, dolayisiyla her gecişte
+            // yeniden yazilmasi gerekiyor.
+            Changed = p => _names.Apply(p),
         };
 
+        _names = new NameTags(_chat);
         _teams = new TeamChanges(_players, _afk);
         _seating = new ArenaSeating(this, _chat);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
@@ -649,6 +658,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (profile.Points is { } points)
             player.Points = Math.Max(player.Points, points);
 
+        _names.Apply(player);
+
         if (!string.IsNullOrWhiteSpace(profile.EnabledRounds))
         {
             var ids = profile.EnabledRounds
@@ -973,6 +984,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         // Veritabani yazmasi tamponlu.
         winner.Points += points;
         _stats.RecordPoints(winner, points);
+
+        // Rutbe adin icinde: puan degistiyse ad da degismis olabilir.
+        _names.Apply(winner);
     }
 
     /// <summary>
@@ -1212,6 +1226,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _noScope.Watch(_arenas
             .Where(a => a.RoundType is { NoScope: true })
             .SelectMany(a => a.Players));
+
+        foreach (var player in _arenas.SelectMany(a => a.Players))
+            _names.Apply(player);
 
         LogAssignments();
 
@@ -1478,6 +1495,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         // takilir.
         SyncPlayers(retryProfiles: false);
 
+        RefreshRankPositions();
+
         var gameRules = GameRules;
         if (Config.Warmup.Enabled)
             _warmup.Evaluate(ActivePlayerCount, gameRules);
@@ -1521,6 +1540,51 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             if (arena.HasPlayers)
                 _seating.Refresh(arena);
         }
+    }
+
+    /// <summary>
+    /// Kalici siralama pozisyonlarini tazeler -- yarim dakikada bir.
+    ///
+    /// Pozisyon yalnizca baska oyuncular puan aldikca degisiyor, yani hizli
+    /// degismesi gereken bir sey degil. Round basina sormak, oyun dongusune
+    /// dakikada yuzlerce gereksiz sorgu koymak olurdu.
+    /// </summary>
+    private void RefreshRankPositions()
+    {
+        if (_database is not { IsReady: true })
+            return;
+
+        float now = Server.CurrentTime;
+        if (_positionsRefreshed > 0 && now - _positionsRefreshed < 30f)
+            return;
+
+        _positionsRefreshed = now;
+
+        var ids = _players.Humans
+            .Where(p => p.SteamId is not null)
+            .ToDictionary(p => p.SteamId!.SteamId64);
+
+        if (ids.Count == 0)
+            return;
+
+        var keys = ids.Keys.ToList();
+
+        _ = Task.Run(async () =>
+        {
+            var positions = await _database.GetRankPositionsAsync(keys);
+
+            Server.NextFrame(() =>
+            {
+                foreach (var (id, position) in positions)
+                {
+                    if (!ids.TryGetValue(id, out var player) || !player.IsValid)
+                        continue;
+
+                    player.RankPosition = position;
+                    _names.Apply(player);
+                }
+            });
+        });
     }
 
     /// <summary>

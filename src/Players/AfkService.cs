@@ -38,6 +38,12 @@ public sealed class AfkService(Chat chat, string afkCommand)
     /// <summary>Oyuncuyu bekleme kuyruguna ekler (zaten varsa tekrar eklemez).</summary>
     public Action<ArenaPlayer>? Enqueue { get; set; }
 
+    /// <summary>
+    /// AFK durumu her degistiginde cagriliyor. AFK isareti oyuncunun adinin
+    /// basinda duruyor ve iki yonde de yeniden yazilmasi gerekiyor.
+    /// </summary>
+    public Action<ArenaPlayer>? Changed { get; set; }
+
     public void Toggle(ArenaPlayer player) => Set(player, !player.IsAfk, alreadyMoved: false);
 
     /// <summary>
@@ -55,6 +61,7 @@ public sealed class AfkService(Chat chat, string afkCommand)
             return;
 
         player.IsAfk = afk;
+        Changed?.Invoke(player);
 
         if (afk)
         {

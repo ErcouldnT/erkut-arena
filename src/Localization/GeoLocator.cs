@@ -126,6 +126,29 @@ public static class CountryLanguages
     {
         ["TR"] = "tr",
         ["AZ"] = "tr",   // Azerice konusanlar Turkce metni buyuk olcude anliyor.
+
+        // Rusca. Sovyet sonrasi ulkelerin cogunda ortak dil olarak isliyor;
+        // yerel dilin cevirisi olmadigi surece Ingilizce'den iyi bir tahmin.
+        ["RU"] = "ru",
+        ["BY"] = "ru",
+        ["KZ"] = "ru",
+        ["KG"] = "ru",
+        ["UA"] = "ru",
+        ["MD"] = "ru",
+        ["UZ"] = "ru",
+        ["TJ"] = "ru",
+        ["AM"] = "ru",
+        ["GE"] = "ru",
+
+        ["DE"] = "de",
+        ["AT"] = "de",
+        ["CH"] = "de",   // Almanca en buyuk grup; Fransizca ve Italyanca da var.
+        ["LI"] = "de",
+
+        ["FR"] = "fr",
+        ["BE"] = "fr",   // Flamanca cevirisi yok; Fransizca daha iyi tahmin.
+        ["LU"] = "fr",
+        ["MC"] = "fr",
     };
 
     /// <summary>Ulke kodunun dili. Bilinmiyorsa null.</summary>
