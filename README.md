@@ -167,6 +167,22 @@ Warmup'ta `round_prestart` tekrarlamaz; motor warmup'ı tek uzun bir round olara
 işletir. Yeni turları bu yüzden eklenti sürer — iki saniyede bir çalışan bir
 nabız, bütün kavgalar bittiğinde yeni bir tur kurar.
 
+**Oturtma warmup'ta tekrarlanır.** Atama anında hâlâ yükleme ekranında olan bir
+oyuncuya takım vermek sessizce etkisiz kalır: oyuncu yüklemeyi bitirdiğinde
+takım seçme ekranında kalır, hiç doğmaz ve hiç dövüşmez. Gerçek roundlarda bu
+kendiliğinden düzelir — bir sonraki round başı herkesi yeniden oturtur. Warmup'ta
+ise yeni tur ancak biri öldüğünde kurulur, yani kimse dövüşemezse hiçbir şey
+değişmez. Nabız, yeni tur kurmadığı her turunda dolu arenaların oturtmasını
+tazeler: takım, skor tablosu ve hiç doğmamış oyuncular için doğuş. Canlı
+oyunculara dokunulmaz — onları burada ışınlamak kavganın ortasındaki oyuncuyu
+iki saniyede bir doğuş noktasına geri çekerdi — ve silah yeniden seçilmez.
+
+**Warmup'ın bitişi motora bırakılmaz.** CS2, sayaç dolduğu hâlde warmup'tan
+çıkmayabiliyor; `mp_warmup_pausetimer 0` daha önce dondurulmuş bir bitiş anını
+her zaman geri getirmiyor. Bu yüzden sayaç warmup yeniden başlatılmadan **önce**
+serbest bırakılır, ve eklenti bitiş anını kendi okuyup geçtiyse `mp_warmup_end`
+yazar.
+
 ### Botlar
 
 **Bu sunucuda bot yoktur.** `bot_quota` sıfırlanır, `bot_quota_mode normal` ve
