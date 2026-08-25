@@ -69,6 +69,13 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
     /// <summary>En son yazilan suslenmis ad; gereksiz yazmayi onluyor.</summary>
     public string AppliedName { get; set; } = "";
 
+    /// <summary>
+    /// Steam'e ham ad icin soruldu mu. Baglanma aninda SteamID hazir
+    /// olmayabildigi icin deneme tekrarlaniyor; bu bayrak ayni oyuncu icin
+    /// ikinci bir istek gonderilmesini onluyor.
+    /// </summary>
+    public bool SteamNameChecked { get; set; }
+
     /// <summary>AFK oyuncu ladder'dan cikarilip bekleme sirasina alinir.</summary>
     public bool IsAfk { get; set; }
 

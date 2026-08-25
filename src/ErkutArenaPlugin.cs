@@ -158,7 +158,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _steamNames = new SteamNames(Config.Names.SteamApiKey, Logger);
 
         if (_steamNames.IsEnabled)
-            Logger.LogInformation("Steam ad sorgusu acik (ham ad icin son care).");
+            Logger.LogInformation("Steam ad sorgusu acik: ham adlar Steam profilinden alinacak.");
         _teams = new TeamChanges(_players, _afk);
         _seating = new ArenaSeating(this, _chat);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
@@ -515,10 +515,15 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             // fonksiyon sessizce cikiyor. Sonuc, oyuncunun kaydedilmis
             // tercihlerinin hic uygulanmamasi -- kaydediliyor ama geri
             // gelmiyor. Her round basinda eksik kalanlari tamamliyoruz.
+            var known = _players.Find(controller)!;
+
+            // Steam sorgusu profil yuklemesinden bagimsiz: veritabani kapali
+            // olsa bile ham adin dogrusu isteniyor.
+            BeginSteamNameLookup(known);
+
             if (!retryProfiles)
                 continue;
 
-            var known = _players.Find(controller)!;
             if (!known.ProfileLoaded)
                 BeginLoadProfile(known);
         }
@@ -566,19 +571,26 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     }
 
     /// <summary>
-    /// Ham ad hala guvenilir bir kaynaktan gelmedi mi.
+    /// Ham adi Steam'den sorar -- oyuncu basina BIR KEZ.
     ///
-    /// Olcut, adin motordaki suslu addan TAHMIN EDILMIS olmasi: oturum kaydi
-    /// ya da veritabani doldurduysa ad kesin, doldurmadiysa elimizde yalnizca
-    /// metinden cikarilmis bir tahmin var.
+    /// STEAM BIRINCIL KAYNAK. Oturum kaydi ve veritabani ara degerler:
+    /// birincisi motordaki addan geliyor (suslenmis olabilir), ikincisi gecen
+    /// oturumdan (oyuncu adini degistirmis olabilir). CS2'de oyun ici ad zaten
+    /// Steam profil adi, yani dogru cevap her zaman orada.
+    ///
+    /// Cagri SteamID dogrulanir dogrulanmaz yapiliyor. Baglanma aninda SteamID
+    /// henuz hazir olmayabildigi icin deneme her nabizda tekrarlaniyor;
+    /// bayrak, ayni oyuncu icin ikinci bir istek gonderilmesini onluyor.
     /// </summary>
-    private bool NeedsBaseName(ArenaPlayer player) =>
-        _originalNames.Get(player.Controller.Slot) is null;
-
     private void BeginSteamNameLookup(ArenaPlayer player)
     {
-        if (!_steamNames.IsEnabled || player.SteamId is not { } steamId)
+        if (!_steamNames.IsEnabled || player.SteamNameChecked)
             return;
+
+        if (player.SteamId is not { } steamId)
+            return;
+
+        player.SteamNameChecked = true;
 
         ulong id = steamId.SteamId64;
         int slot = player.Controller.Slot;
@@ -596,7 +608,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
                 // Oturum kaydina da yaziliyor: ayni oyuncunun kaydi tekrar
                 // yenilenirse Steam'e bir daha sormaya gerek kalmasin.
-                _originalNames.Capture(slot, name);
+                // Oturum kaydinin uzerine yaziliyor: Steam'in cevabi
+                // baglanma aninda okunan addan daha guvenilir.
+                _originalNames.Set(slot, name);
 
                 player.BaseName = name;
                 _names.Apply(player);
@@ -733,17 +747,14 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (profile.Points is { } points)
             player.Points = Math.Max(player.Points, points);
 
-        // Ham adin ikinci katmani: veritabanindaki kayit. Oturum kaydi bossa
-        // -- eklenti suslenmis adlarin uzerine yeniden yuklenmisse boyle olur --
-        // buradan geliyor ve tahmine gerek kalmiyor.
-        if (NeedsBaseName(player) && !string.IsNullOrWhiteSpace(profile.Name))
+        // Veritabanindaki ad, Steam cevabi gelene kadarki ara deger. Oturum
+        // kaydi motordaki addan geliyor ve o ad suslenmis olabilir; kalici
+        // kayit en azindan ham.
+        if (!player.SteamNameChecked && !string.IsNullOrWhiteSpace(profile.Name))
+        {
             player.BaseName = profile.Name;
-
-        // Ucuncu katman: Steam. Ilk ikisi de bossa kesin cevabi orasi veriyor.
-        if (NeedsBaseName(player))
-            BeginSteamNameLookup(player);
-
-        _names.Apply(player);
+            _names.Apply(player);
+        }
 
         if (!string.IsNullOrWhiteSpace(profile.EnabledRounds))
         {

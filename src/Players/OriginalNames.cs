@@ -34,6 +34,16 @@ public sealed class OriginalNames
         _bySlot.TryAdd(slot, name);
     }
 
+    /// <summary>
+    /// Kaydi uzerine yazar. Steam cevabi icin: baglanma aninda okunan addan
+    /// daha guvenilir bir kaynak geldiginde eskisinin kalmasi anlamsiz.
+    /// </summary>
+    public void Set(int slot, string name)
+    {
+        if (!string.IsNullOrWhiteSpace(name))
+            _bySlot[slot] = name;
+    }
+
     public string? Get(int slot) => _bySlot.GetValueOrDefault(slot);
 
     public void Forget(int slot) => _bySlot.Remove(slot);
