@@ -6,10 +6,10 @@ using MySqlConnector;
 namespace ErkutArena.Data;
 
 /// <summary>Leaderboard satiri.</summary>
-public sealed record LeaderboardEntry(string Name, int Kills, int Deaths, int RoundsWon, int BestPlacement);
+public sealed record LeaderboardEntry(string Name, int Kills, int Deaths, int RoundsWon, int BestPlacement, int Points);
 
 /// <summary>Bir oyuncunun istatistikleri.</summary>
-public sealed record PlayerStats(int Kills, int Deaths, int RoundsWon, int RoundsLost, int BestPlacement);
+public sealed record PlayerStats(int Kills, int Deaths, int RoundsWon, int RoundsLost, int BestPlacement, int Points);
 
 /// <summary>Bir oyuncunun kalici kaydi.</summary>
 public sealed record PlayerProfile(
@@ -17,7 +17,8 @@ public sealed record PlayerProfile(
     string? Weapons,
     int? SavedPlacement,
     string? SavedMap,
-    DateTime? SavedAt);
+    DateTime? SavedAt,
+    int? Points);
 
 /// <summary>
 /// MariaDB erisimi.
@@ -80,9 +81,18 @@ public sealed class ArenaDatabase(DatabaseOptions options, ILogger logger)
                     rounds_won      INT NOT NULL DEFAULT 0,
                     rounds_lost     INT NOT NULL DEFAULT 0,
                     best_placement  INT NOT NULL DEFAULT 999,
+                    points          INT NOT NULL DEFAULT 0,
                     updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                                     ON UPDATE CURRENT_TIMESTAMP
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                """);
+
+            // Tablo daha once olusturulmus kurulumlar icin. IF NOT EXISTS,
+            // MariaDB 10.0'dan beri destekleniyor ve sutun zaten varsa
+            // sessizce geciyor -- yani her acilista guvenle calisiyor.
+            await db.ExecuteAsync($"""
+                ALTER TABLE {T("stats")}
+                ADD COLUMN IF NOT EXISTS points INT NOT NULL DEFAULT 0;
                 """);
 
             await db.ExecuteAsync($"""
@@ -129,10 +139,12 @@ public sealed class ArenaDatabase(DatabaseOptions options, ILogger logger)
                         p.weapons        AS Weapons,
                         l.placement      AS SavedPlacement,
                         l.map            AS SavedMap,
-                        l.saved_at       AS SavedAt
+                        l.saved_at       AS SavedAt,
+                        s.points         AS Points
                 FROM    (SELECT @sid AS steamid64) base
                 LEFT JOIN {T("preferences")} p ON p.steamid64 = base.steamid64
                 LEFT JOIN {T("ladder")}      l ON l.steamid64 = base.steamid64 AND l.map = @map
+                LEFT JOIN {T("stats")}       s ON s.steamid64 = base.steamid64
                 """, new { sid = steamId, map });
         }
         catch (Exception ex)
@@ -164,16 +176,17 @@ public sealed class ArenaDatabase(DatabaseOptions options, ILogger logger)
     /// Istatistikleri artirir. best_placement kucuk oldukca iyi (0 = 1. arena),
     /// bu yuzden LEAST ile guncelleniyor.
     /// </summary>
-    public Task AddStatsAsync(ulong steamId, int kills, int deaths, int won, int lost, int? placement) => SafeExecute($"""
-        INSERT INTO {T("stats")} (steamid64, kills, deaths, rounds_won, rounds_lost, best_placement)
-        VALUES (@sid, @kills, @deaths, @won, @lost, @placement)
+    public Task AddStatsAsync(ulong steamId, int kills, int deaths, int won, int lost, int? placement, int points) => SafeExecute($"""
+        INSERT INTO {T("stats")} (steamid64, kills, deaths, rounds_won, rounds_lost, best_placement, points)
+        VALUES (@sid, @kills, @deaths, @won, @lost, @placement, @points)
         ON DUPLICATE KEY UPDATE
             kills          = kills       + @kills,
             deaths         = deaths      + @deaths,
             rounds_won     = rounds_won  + @won,
             rounds_lost    = rounds_lost + @lost,
-            best_placement = LEAST(best_placement, @placement)
-        """, new { sid = steamId, kills, deaths, won, lost, placement = placement ?? 999 });
+            best_placement = LEAST(best_placement, @placement),
+            points         = points      + @points
+        """, new { sid = steamId, kills, deaths, won, lost, placement = placement ?? 999, points });
 
     /// <summary>Tek bir oyuncunun istatistikleri. Hic kaydi yoksa null.</summary>
     public async Task<PlayerStats?> GetPlayerStatsAsync(ulong steamId)
@@ -186,7 +199,7 @@ public sealed class ArenaDatabase(DatabaseOptions options, ILogger logger)
             return await db.QuerySingleOrDefaultAsync<PlayerStats>($"""
                 SELECT kills AS Kills, deaths AS Deaths,
                        rounds_won AS RoundsWon, rounds_lost AS RoundsLost,
-                       best_placement AS BestPlacement
+                       best_placement AS BestPlacement, points AS Points
                 FROM {T("stats")} WHERE steamid64 = @sid
                 """, new { sid = steamId });
         }
@@ -209,10 +222,11 @@ public sealed class ArenaDatabase(DatabaseOptions options, ILogger logger)
                         s.kills          AS Kills,
                         s.deaths         AS Deaths,
                         s.rounds_won     AS RoundsWon,
-                        s.best_placement AS BestPlacement
+                        s.best_placement AS BestPlacement,
+                        s.points         AS Points
                 FROM    {T("stats")} s
                 JOIN    {T("players")} p ON p.steamid64 = s.steamid64
-                ORDER BY s.rounds_won DESC, s.kills DESC
+                ORDER BY s.points DESC, s.rounds_won DESC, s.kills DESC
                 LIMIT @limit
                 """, new { limit });
 

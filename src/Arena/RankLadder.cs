@@ -1,16 +1,19 @@
 namespace ErkutArena.Arena;
 
 /// <summary>
-/// Arena sirasini askeri rutbeye cevirir.
+/// Kalici puani askeri rutbeye cevirir.
 ///
-/// Klan etiketinde "A1", "A7" gibi numaralar yerine rutbe gostermek, siralamayi
-/// bir anda okunur kiliyor: "Orgeneral" ile "Er" arasindaki fark aciklama
-/// gerektirmiyor, "A1" ile "A7" gerektiriyor.
+/// RUTBE ARENA SIRASINDAN DEGIL PUANDAN GELIYOR. Onceki surum arena indeksini
+/// kullaniyordu ve bu, rutbeyi anlamsiz kiliyordu: sunucuda iki kisi varsa
+/// ikisi de en ust iki rutbeyi aliyordu. Rutbe basariyi degil "kac kisi var"i
+/// gosteriyordu, ve her round zipliyordu.
 ///
-/// Rutbe sayisi arena sayisindan bagimsiz. Haritalar 8, 16, 25 arena
-/// sunabiliyor; sabit bir liste tutup arena indeksini bu listeye ORANTILI
-/// esliyoruz. Boylece en ust arena her zaman en yuksek rutbe, en alt arena her
-/// zaman en dusuk rutbe oluyor -- arada kac basamak olursa olsun.
+/// Puan veritabaninda birikiyor, yani rutbe oturumlar arasi kaliyor ve herkes
+/// Er'den basliyor. Arena sirasi ayri bir sey olarak duruyor -- o anlik formu
+/// gosteriyor, rutbe ise gecmisi.
+///
+/// Esikler dogrusal degil: ust rutbeler nadir kalsin diye aralar giderek
+/// aciliyor. Er'den Onbasi'ya elli puan, Orgeneral'den Maresal'e uc bin bes yuz.
 /// </summary>
 public static class RankLadder
 {
@@ -37,27 +40,59 @@ public static class RankLadder
         "rank.private",
     ];
 
+    /// <summary>
+    /// Her rutbe icin gereken en az puan -- DUSUKTEN YUKSEGE, yani
+    /// <see cref="Keys"/> dizisinin tersi sirada.
+    /// </summary>
+    private static readonly int[] Thresholds =
+    [
+        0,      // Er
+        50,     // Onbasi
+        125,    // Cavus
+        250,    // Bascavus
+        450,    // Tegmen
+        750,    // Ustegmen
+        1150,   // Yuzbasi
+        1700,   // Binbasi
+        2400,   // Yarbay
+        3300,   // Albay
+        4500,   // Tuggeneral
+        6000,   // Tumgeneral
+        8000,   // Korgeneral
+        10500,  // Orgeneral
+        14000,  // Maresal
+    ];
+
     public static int Count => Keys.Length;
 
     /// <summary>
-    /// Bir arena indeksinin rutbe anahtarini verir.
+    /// Puanin karsiligi olan rutbe anahtari.
     /// </summary>
-    /// <param name="arenaIndex">0 = en ust arena.</param>
-    /// <param name="arenaCount">Haritadaki toplam arena sayisi.</param>
-    public static string KeyFor(int arenaIndex, int arenaCount)
+    public static string KeyForPoints(int points)
     {
-        if (arenaCount <= 1)
-            return Keys[0];
+        // Yukaridan asagi arayip esigi gecen ilk rutbeyi almak, esikleri
+        // sirali tutmak disinda hicbir sey gerektirmiyor.
+        for (int i = Thresholds.Length - 1; i > 0; i--)
+        {
+            if (points >= Thresholds[i])
+                return Keys[Keys.Length - 1 - i];
+        }
 
-        int clamped = Math.Clamp(arenaIndex, 0, arenaCount - 1);
+        return Keys[^1];
+    }
 
-        // Orantili esleme. Arena sayisi rutbe sayisindan azsa aradaki rutbeler
-        // atlanir (8 arena -> en tepe Mareşal, en alt Er, arasi seyrek);
-        // fazlaysa ayni rutbe birden fazla arenaya duser. Ikisi de dogru
-        // davranis: uclar her zaman sabit kaliyor.
-        int index = (int)Math.Round(
-            (double)clamped * (Keys.Length - 1) / (arenaCount - 1));
+    /// <summary>
+    /// Bir sonraki rutbe icin gereken puan; en ust rutbedeyse null.
+    /// Oyuncuya "ne kadar kaldi" diyebilmek icin.
+    /// </summary>
+    public static int? NextThreshold(int points)
+    {
+        foreach (int threshold in Thresholds)
+        {
+            if (points < threshold)
+                return threshold;
+        }
 
-        return Keys[Math.Clamp(index, 0, Keys.Length - 1)];
+        return null;
     }
 }

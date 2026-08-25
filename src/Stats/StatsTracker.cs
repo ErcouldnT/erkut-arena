@@ -12,10 +12,11 @@ internal sealed class PendingStats
     public int RoundsWon;
     public int RoundsLost;
     public int BestPlacement = int.MaxValue;
+    public int Points;
 
     public bool IsEmpty =>
         Kills == 0 && Deaths == 0 && RoundsWon == 0 && RoundsLost == 0
-        && BestPlacement == int.MaxValue;
+        && Points == 0 && BestPlacement == int.MaxValue;
 }
 
 /// <summary>
@@ -100,6 +101,21 @@ public sealed class StatsTracker(StatsOptions options, ArenaDatabase? database)
     }
 
     /// <summary>
+    /// Kalici puan ekler.
+    ///
+    /// Ayri bir metot: puan round sonucundan degil, sonucun BAGLAMINDAN
+    /// hesaplaniyor (kimi yendigi, serisi). Hesabi burada tekrarlamak yerine
+    /// cagiran taraftan hazir aliyoruz -- kural tek yerde, <see cref="Arena.Scoring"/>.
+    /// </summary>
+    public void RecordPoints(ArenaPlayer player, int points)
+    {
+        if (!Enabled || points == 0 || player.SteamId is not { } id)
+            return;
+
+        Get(id.SteamId64).Points += points;
+    }
+
+    /// <summary>
     /// Birikenleri veritabanina yazar ve tamponu bosaltir.
     /// Oyun thread'ini bloke etmemek icin cagrisi beklenmiyor.
     /// </summary>
@@ -127,7 +143,8 @@ public sealed class StatsTracker(StatsOptions options, ArenaDatabase? database)
                     stats.Deaths,
                     stats.RoundsWon,
                     stats.RoundsLost,
-                    stats.BestPlacement == int.MaxValue ? null : stats.BestPlacement);
+                    stats.BestPlacement == int.MaxValue ? null : stats.BestPlacement,
+                    stats.Points);
             }
         });
     }

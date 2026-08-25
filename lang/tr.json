@@ -36,7 +36,7 @@
   "stats.none": "{silver}Henüz istatistik yok — gerçek oyunculara karşı birkaç round oyna.",
   "stats.disabled": "{lightred}Bu sunucuda istatistik kapalı.",
   "top.header": "{lime}En iyi {0} oyuncu",
-  "top.line": "{silver}{0}. {lime}{1} {silver}— {2} galibiyet, {3} kill",
+  "top.line": "{silver}{0}. {lime}{1} {silver}— {gold}{2}{silver} puan · {gold}{3}{silver} · {4} galibiyet",
   "top.empty": "{silver}Sıralama henüz boş.",
   "match.score_limit": "{lime}{0} {silver}oyuncusu {lime}{1}{silver} puana ulaştı — maç bitti.",
   "common.player_only": "{lightred}Bu komutu yalnızca oyuncular kullanabilir.",
@@ -74,5 +74,7 @@
   "rank.sergeant": "Çavuş",
   "rank.corporal": "Onbaşı",
   "rank.private": "Er",
-  "player.joined_from": "{silver}{0} {silver}{lime}{1}{silver} ülkesinden bağlandı."
+  "player.joined_from": "{silver}{0} {silver}{lime}{1}{silver} ülkesinden bağlandı.",
+  "stats.rank": "{silver}Rütben: {gold}{0} {silver}— {lime}{1}{silver} puan.",
+  "stats.next": "{silver}Bir sonraki rütbeye {lime}{0}{silver} puan kaldı ({1})."
 }

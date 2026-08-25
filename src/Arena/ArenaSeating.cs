@@ -16,7 +16,7 @@ namespace ErkutArena.Arena;
 /// Sebep takim atamasinin eksikligiydi -- CS2'de ayni takimdaki oyuncular
 /// birbirine hasar veremez. Isinlama tek basina yeterli gorunuyor ama degil.
 /// </summary>
-public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func<int> arenaCount)
+public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat)
 {
     /// <summary>
     /// Bir arenanin iki tarafini yerine oturtur.
@@ -187,10 +187,10 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
     /// <summary>
     /// Skor tablosunu ve klan etiketini gunceller.
     ///
-    /// Klan etiketi arena sirasini ASKERI RUTBE olarak tasiyor. Numara yerine
-    /// rutbe kullanmak siralamayi aciklama gerektirmeden okunur kiliyor:
-    /// "Orgeneral" ile "Er" arasindaki fark bellidir, "A1" ile "A7" arasindaki
-    /// degildir.
+    /// Klan etiketi oyuncunun KALICI RUTBESINI tasiyor -- puandan hesaplanan,
+    /// oturumlar arasi kalan rutbe. Numara yerine rutbe kullanmak siralamayi
+    /// aciklama gerektirmeden okunur kiliyor: "Orgeneral" ile "Er" arasindaki
+    /// fark bellidir, "A1" ile "A7" arasindaki degildir.
     /// </summary>
     private void UpdateScoreboard(ArenaPlayer player, Arena arena)
     {
@@ -203,7 +203,10 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         // Rutbe oyuncunun kendi dilinde: klan etiketi herkesin skor tablosunda
         // gorunuyor ama her oyuncu kendi istemcisinde okuyor, dolayisiyla
         // okuyanin diline gore uretmek dogru olan.
-        string tag = chat.Text(player.Controller, RankLadder.KeyFor(arena.Index, arenaCount()));
+        // Rutbe ARENA SIRASINDAN DEGIL KALICI PUANDAN geliyor. Arena sirasi
+        // anlik formu gosteriyor ve her round zipliyor; rutbenin bir sey ifade
+        // etmesi icin oturumlar arasi kalmasi gerekiyor.
+        string tag = chat.Text(player.Controller, RankLadder.KeyForPoints(player.Points));
         if (player.Controller.Clan != tag)
         {
             player.Controller.Clan = tag;

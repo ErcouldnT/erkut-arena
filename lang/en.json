@@ -36,7 +36,7 @@
   "stats.none": "{silver}No stats yet — play a few rounds against real players.",
   "stats.disabled": "{lightred}Statistics are turned off on this server.",
   "top.header": "{lime}Top {0} players",
-  "top.line": "{silver}{0}. {lime}{1} {silver}— {2} wins, {3} kills",
+  "top.line": "{silver}{0}. {lime}{1} {silver}— {gold}{2}{silver} points · {gold}{3}{silver} · {4} wins",
   "top.empty": "{silver}The leaderboard is empty.",
   "match.score_limit": "{lime}{0} {silver}reached {lime}{1}{silver} points — the match is over.",
   "common.player_only": "{lightred}Only players can use this command.",
@@ -74,5 +74,7 @@
   "rank.sergeant": "Sergeant",
   "rank.corporal": "Corporal",
   "rank.private": "Private",
-  "player.joined_from": "{silver}{0} {silver}joined from {lime}{1}{silver}."
+  "player.joined_from": "{silver}{0} {silver}joined from {lime}{1}{silver}.",
+  "stats.rank": "{silver}Your rank: {gold}{0} {silver}— {lime}{1}{silver} points.",
+  "stats.next": "{silver}{lime}{0}{silver} points to the next rank ({1})."
 }

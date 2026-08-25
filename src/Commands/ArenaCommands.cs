@@ -1,5 +1,6 @@
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Commands;
+using ErkutArena.Arena;
 using ErkutArena.Config;
 using ErkutArena.Data;
 using ErkutArena.Localization;
@@ -128,7 +129,11 @@ public sealed class ArenaCommands(
                 chat.Send(controller, "top.header", rows.Count);
 
                 for (int i = 0; i < rows.Count; i++)
-                    chat.Send(controller, "top.line", i + 1, rows[i].Name, rows[i].RoundsWon, rows[i].Kills);
+                {
+                    string rank = chat.Text(controller, RankLadder.KeyForPoints(rows[i].Points));
+                    chat.Send(controller, "top.line",
+                        i + 1, rows[i].Name, rows[i].Points, rank, rows[i].RoundsWon);
+                }
             });
         });
     }
@@ -170,6 +175,14 @@ public sealed class ArenaCommands(
                 // best_placement 0 tabanli saklaniyor (0 = 1. arena), gosterirken
                 // 1 ekliyoruz. Hic oynamamis oyuncuda 999 duruyor.
                 string best = row.BestPlacement >= 999 ? "-" : (row.BestPlacement + 1).ToString();
+                string rank = chat.Text(controller, RankLadder.KeyForPoints(row.Points));
+
+                chat.Send(controller, "stats.rank", rank, row.Points);
+
+                // Bir sonraki rutbeye kalan: rutbe sistemi ancak hedef
+                // gorunurse motive ediyor.
+                if (RankLadder.NextThreshold(row.Points) is { } next)
+                    chat.Send(controller, "stats.next", next - row.Points, next);
 
                 chat.Send(controller, "stats.line", row.Kills, row.Deaths, row.RoundsWon, best);
             });

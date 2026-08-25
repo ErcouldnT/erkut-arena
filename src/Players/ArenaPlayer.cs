@@ -132,6 +132,27 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
     /// <summary>Bu oturumdaki skor -- mac bitis esigi bununla karsilastirilir.</summary>
     public int Score { get; set; }
 
+    /// <summary>
+    /// Kalici puan. Rutbe bundan hesaplaniyor.
+    ///
+    /// Veritabanindan yuklenip bellekte guncelleniyor: rutbe etiketi her round
+    /// yazildigi icin her seferinde veritabanina sormak, oyun dongusunun
+    /// icine gereksiz I/O koymak olurdu. Yazma tamponlaniyor.
+    /// </summary>
+    public int Points { get; set; }
+
+    /// <summary>Ust uste kazanilan round sayisi; seri odulu bunu okuyor.</summary>
+    public int WinStreak { get; set; }
+
+    /// <summary>
+    /// Bir onceki roundda hangi arenadaydi.
+    ///
+    /// Puanlamanin dayanagi bu: iki oyuncu ayni arenada dovusuyor ama oraya
+    /// farkli yerlerden geliyorlar. Ustunden dusmus birini yenmek, altindan
+    /// cikmis birini yenmekten daha degerli.
+    /// </summary>
+    public int? PreviousPlacement { get; set; }
+
     /// <summary>Acik round turlerinin id'leri.</summary>
     public HashSet<int> EnabledRounds { get; } = [.. RoundCatalog.DefaultEnabledIds];
 

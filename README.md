@@ -101,6 +101,41 @@ Merdivenin sağlığı ölçülebilir: tam ters sırayla başlatılan 9 kişilik
 simülasyonda (güçlü olan daima kazanır) sıralama **6. roundda** güç sırasına
 oturuyor.
 
+### Puan ve rütbe
+
+Rütbe **kalıcı puandan** hesaplanır, arena sırasından değil. Herkes **Er**
+başlar; puan veritabanında birikir ve oturumlar arası kalır.
+
+> Önceki sürüm rütbeyi arena indeksinden türetiyordu ve bu onu anlamsız
+> kılıyordu: sunucuda iki kişi varsa ikisi de en üst iki rütbeyi alıyordu.
+> Rütbe başarıyı değil "kaç kişi var"ı gösteriyor, üstelik her round
+> zıplıyordu. Arena sırası ayrı bir şey olarak duruyor — o anlık formu
+> gösterir, rütbe geçmişi.
+
+**Puan yalnızca kazanılır, kaybedilmez.** Arena roundu beş on saniye sürüyor,
+yani bir oturumda yüzlerce round oynanıyor; ceza puanı bu tempoda kaybedeni
+bir saatte dibe gömer ve geri dönüşü imkânsız kılardı. Kazancı vermemek aynı
+caydırıcılığı taşıyor.
+
+Ölçüt **kimi yendiğin**:
+
+| Durum | Puan |
+|---|---:|
+| Kendinden **üst** arenadan düşmüş birini yenmek | **+5** |
+| Aynı basamaktan — ya da geçmişin bilinmediği ilk round | **+3** |
+| Kendinden **alt** arenadan çıkmış birini yenmek | **+2** |
+| Her 3 galibiyette bir seri ödülü | **+2** |
+| Kaybetmek | 0 |
+| Rakipsiz round | 0 |
+
+Ayrı bir "domination" takibine gerek yok: kimin daha güçlü olduğu bilgisi
+zaten arena sırasında duruyor ve bedava. Üst üste kaç kez öldürdüğünü saymak
+aynı şeyi daha karmaşık anlatırdı.
+
+Eşikler doğrusal değil, üst rütbeler nadir kalsın diye aralar giderek açılır —
+Er→Onbaşı 50 puan, Orgeneral→Mareşal 3500. `!stats` bir sonraki rütbeye kaç
+puan kaldığını söyler. Ayarlar `scoring` bölümünde.
+
 ### Tek kalan oyuncu
 
 Oyuncu sayısı tekse biri mutlaka rakipsiz kalır — ve o kişi daima sıralamanın

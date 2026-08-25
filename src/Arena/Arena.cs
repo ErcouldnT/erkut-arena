@@ -130,8 +130,11 @@ public sealed class Arena(int index, SpawnPair spawns)
         SideB = b;
         RoundType = roundType;
 
-        if (a is not null) a.Placement = Index;
-        if (b is not null) b.Placement = Index;
+        // Gecmis basamak, yenisi yazilmadan once saklaniyor: puanlama "kimden
+        // geldigine" bakiyor ve iki oyuncu atandiktan sonra ayni basamakta
+        // oluyor.
+        if (a is not null) { a.PreviousPlacement = a.Placement; a.Placement = Index; }
+        if (b is not null) { b.PreviousPlacement = b.Placement; b.Placement = Index; }
     }
 
     /// <summary>

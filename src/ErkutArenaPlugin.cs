@@ -145,7 +145,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         };
 
         _teams = new TeamChanges(_players, _afk);
-        _seating = new ArenaSeating(this, _chat, () => _arenas.Count);
+        _seating = new ArenaSeating(this, _chat);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
         _warmup = new WarmupDirector(Config.Warmup, _chat, Logger);
 
@@ -640,6 +640,15 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         player.ProfileLoaded = true;
 
+        // Kalici puan: rutbenin dayanagi. Bellekte tutuluyor ve round basina
+        // guncelleniyor; buradan yalnizca baslangic degeri geliyor.
+        //
+        // TOPLANMIYOR, ATANIYOR. Profil gec gelebiliyor ve o sirada oyuncu
+        // birkac round oynamis olabilir; uzerine eklemek o roundlarin puanini
+        // ikilerdi. Yuklenen deger zaten veritabanindaki toplam.
+        if (profile.Points is { } points)
+            player.Points = Math.Max(player.Points, points);
+
         if (!string.IsNullOrWhiteSpace(profile.EnabledRounds))
         {
             var ids = profile.EnabledRounds
@@ -924,12 +933,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             foreach (var result in results.Where(r => r.Outcome == ArenaOutcome.Decided))
             {
                 _stats.RecordRound(result.Winner, result.Loser);
-
-                if (result.Winner is not null)
-                {
-                    result.Winner.Score++;
-                    result.Winner.Mvps++;
-                }
+                AwardPoints(result.Winner, result.Loser);
             }
 
             _match.CheckScores(_players.All);
@@ -939,6 +943,36 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         {
             Logger.LogError("Sonuclar kaydedilemedi: {0}\n{1}", ex.Message, ex.StackTrace);
         }
+    }
+
+    /// <summary>
+    /// Round galibine puanini ve serisini yazar.
+    ///
+    /// Seri ONCE artiriliyor: seri odulu "kacinci galibiyet" sorusuna bakiyor
+    /// ve bu roundun kendisi de sayiya dahil. Kaybeden serisini kaybediyor
+    /// ama puan kaybetmiyor.
+    /// </summary>
+    private void AwardPoints(ArenaPlayer? winner, ArenaPlayer? loser)
+    {
+        if (loser is not null)
+            loser.WinStreak = 0;
+
+        if (winner is null)
+            return;
+
+        winner.Score++;
+        winner.Mvps++;
+        winner.WinStreak++;
+
+        int points = Scoring.ForWin(winner, loser, Config.Scoring);
+        if (points == 0)
+            return;
+
+        // Bellekteki toplam hemen guncelleniyor: rutbe etiketi bu roundun
+        // sonunda yeniden yaziliyor ve veritabanina gidip gelmeyi bekleyemez.
+        // Veritabani yazmasi tamponlu.
+        winner.Points += points;
+        _stats.RecordPoints(winner, points);
     }
 
     /// <summary>

@@ -24,6 +24,9 @@ public sealed class ArenaConfig : BasePluginConfig
     [JsonPropertyName("rounds")]
     public RoundOptions Rounds { get; set; } = new();
 
+    [JsonPropertyName("scoring")]
+    public ScoringOptions Scoring { get; set; } = new();
+
     [JsonPropertyName("match")]
     public MatchOptions Match { get; set; } = new();
 
@@ -210,6 +213,35 @@ public sealed class RoundOptions
     };
 }
 
+public sealed class ScoringOptions
+{
+    /// <summary>
+    /// Ayni basamaktan gelen birini yenmek -- ya da gecmisin bilinmedigi ilk
+    /// round.
+    /// </summary>
+    [JsonPropertyName("win")]
+    public int Win { get; set; } = 3;
+
+    /// <summary>
+    /// Daha UST arenadan dusmus birini yenmek. Zor is, cok puan.
+    /// </summary>
+    [JsonPropertyName("win-against-higher")]
+    public int WinAgainstHigher { get; set; } = 5;
+
+    /// <summary>
+    /// Daha alt arenadan cikmis birini yenmek: beklenen sonuc, az puan.
+    /// </summary>
+    [JsonPropertyName("win-against-lower")]
+    public int WinAgainstLower { get; set; } = 2;
+
+    /// <summary>Kac galibiyette bir seri odulu verilecegi. 0 = kapali.</summary>
+    [JsonPropertyName("streak-length")]
+    public int StreakLength { get; set; } = 3;
+
+    [JsonPropertyName("streak-bonus")]
+    public int StreakBonus { get; set; } = 2;
+}
+
 public sealed class MatchOptions
 {
     /// <summary>
@@ -217,7 +249,7 @@ public sealed class MatchOptions
     /// CS2'de bunu yapan hazir bir convar yok, eklenti kontrol ediyor.
     /// </summary>
     [JsonPropertyName("score-limit")]
-    public int ScoreLimit { get; set; } = 100;
+    public int ScoreLimit { get; set; } = 0;
 
     /// <summary>
     /// Mac bitince ne olacagi. "restart" ayni haritayi yeniden baslatir.
