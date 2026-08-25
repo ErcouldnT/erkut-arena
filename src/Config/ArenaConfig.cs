@@ -117,6 +117,22 @@ public sealed class StatsOptions
 public sealed class WarmupOptions
 {
     /// <summary>
+    /// Warmup yonetimi acik mi.
+    ///
+    /// Kapaliyken eklenti warmup convar'larina (mp_warmup_start,
+    /// mp_warmup_pausetimer, mp_warmuptime) hic dokunmaz; warmup tamamen
+    /// sunucunun kendi ayarlarina kalir. Sonsuz warmup ve bes dakikalik
+    /// geri sayim da devre disi kalir.
+    ///
+    /// Ayri bir anahtar olmasinin sebebi teshis: warmup yonetimi oyunun
+    /// zamanlayicisini disaridan degistiren tek parca, dolayisiyla bir donma
+    /// sikayetinde ilk elenmesi gereken supheli o. Tek satirlik bir ayarla
+    /// kapatip olcebilmek, kodu her seferinde yeniden derlemekten hizli.
+    /// </summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
     /// Warmup'in bitip macin baslamasi icin gereken en az oyuncu sayisi.
     ///
     /// Altinda kalindiginda warmup SONSUZ olur: tek basina baglanan oyuncu

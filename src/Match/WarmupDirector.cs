@@ -36,11 +36,22 @@ public enum WarmupMode
 /// oyuncunun isinmasina izin verirken maci gercekten iki kisi varken
 /// basliyor.
 ///
-/// SONSUZLUK "cok uzun sure" DEGIL, DURDURULMUS SAYAC ile saglaniyor:
-/// mp_warmuptime'a devasa bir deger yazmak calismiyor, cunku ikinci oyuncu
-/// geldiginde sayaci kisaltmak icin warmup'i yeniden baslatmak gerekiyor ve
-/// motor o noktada gecmis sureyi koruyor. mp_warmup_pausetimer ise sayaci
-/// oldugu yerde donduruyor.
+/// SONSUZLUK COK UZUN BIR SURE ILE saglaniyor, sayaci dondurarak degil.
+///
+/// mp_warmup_pausetimer 1 ilk akla gelen yol ve gorunuste tam olarak istenen
+/// seyi yapiyor -- ama CS2'de warmup sayacini dondurmak OYUNCULARI DA
+/// donduruyor: dogus noktasinda kaliyorlar, hareket edemiyor, ates
+/// edemiyorlar. Canli sunucuda bu saatlerce surdu ve sebebi bulunana kadar
+/// spawn koordinatlarindan donma suresine kadar bes ayri yer arandi.
+/// Olcumle kesinlesti: eklenti kapali -> hareket var; eklenti acik, warmup
+/// yonetimi kapali -> hareket var; warmup yonetimi acik -> hareket yok.
+///
+/// Bunun yerine sonsuz warmup, saatlik bir mp_warmuptime ile kuruluyor.
+/// Sayac isliyor ama pratikte hic bitmiyor, ve ikinci oyuncu geldiginde
+/// mp_warmup_start ile bes dakikaya indiriliyor.
+///
+/// mp_warmup_pausetimer ARTIK HIC KULLANILMIYOR; degeri kalici oldugu icin
+/// (eklentiyi durdurmak geri almiyor) acilista bir kez sifirlaniyor.
 ///
 /// Convar'lar YALNIZCA DURUM DEGISTIGINDE yaziliyor. Bu bir uslup tercihi
 /// degil: onceki kurulumda warmup mantigi her oyuncu dogusunda calisiyordu ve
@@ -49,6 +60,11 @@ public enum WarmupMode
 /// </summary>
 public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger logger)
 {
+    /// <summary>
+    /// Sonsuz warmup'in gercek uzunlugu. Bir saat, pratikte "bitmez".
+    /// </summary>
+    private const int EndlessSeconds = 3600;
+
     private WarmupMode _mode = WarmupMode.Unknown;
 
     /// <summary>Warmup'i zorla bitirme komutunun en son yazildigi an.</summary>
@@ -148,7 +164,7 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
     /// olarak bu yasandi: bes dakikalik sayac 12:16'da baslatildi, 12:21'de
     /// dolmasi gerekiyordu ve mac hic baslamadi -- oyuncular isinmada takildi
     /// kaldi. Sebebi buyuk ihtimalle sayacin daha once dondurulmus olmasi;
-    /// mp_warmup_pausetimer 0 yazmak bitis anini her zaman geri getirmiyor.
+    /// Sayac dolmus gorunse bile motor bazen warmup'tan cikmiyor.
     ///
     /// Motorun kendi bitis kosuluna guvenmek yerine bitis anini kendimiz
     /// okuyup gectiyse komutu yaziyoruz.
@@ -176,11 +192,12 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
 
     private void ApplyEndless()
     {
-        // Sirasi onemli: once warmup'i baslat, sonra sayaci durdur. Ters
-        // sirada mp_warmup_start durdurma bayragini sifirliyor.
-        Server.ExecuteCommand($"mp_warmuptime {Math.Max(10, options.CountdownSeconds)}");
+        // Bir saat. Sayac isliyor -- dondurulmus degil -- ama bu surenin
+        // dolmasi beklenmiyor: ikinci oyuncu geldigi anda yeniden kuruluyor.
+        // Dolarsa da zarari yok, mac baslar ve tek oyuncu kalmissa bir
+        // sonraki degerlendirmede yeniden sonsuz warmup'a donulur.
+        Server.ExecuteCommand($"mp_warmuptime {EndlessSeconds}");
         Server.ExecuteCommand("mp_warmup_start");
-        Server.ExecuteCommand("mp_warmup_pausetimer 1");
     }
 
     private void EnterCountdown()
@@ -192,7 +209,6 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
         // Sayacin durdurulmus olma ihtimaline karsi ONCE serbest birakiliyor:
         // mp_warmup_start durdurulmus bir sayacin uzerine calisirsa bitis ani
         // yine dondurulmus kaliyor ve warmup hicbir zaman bitmiyor.
-        Server.ExecuteCommand("mp_warmup_pausetimer 0");
         Server.ExecuteCommand($"mp_warmuptime {seconds}");
         Server.ExecuteCommand("mp_warmup_start");
 

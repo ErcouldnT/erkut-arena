@@ -179,17 +179,39 @@ Warmup'ın uzunluğunu oyuncu sayısı belirler:
 
 | Aktif oyuncu | Davranış |
 |---|---|
-| 0–1 | **Sonsuz warmup** — sayaç durdurulur, maç başlamaz |
+| 0–1 | **Sonsuz warmup** — sayaç saatlik kurulur, maç pratikte başlamaz |
 | 2+ | **5 dakikalık geri sayım**, ardından maç başlar |
 
 Tek oyuncunun oynayacak kimsesi yoktur. Maçı o durumda başlatmak ladder'ı boş
 sonuçlarla ilerletir, skor tablosunu anlamsızca şişirir ve ikinci oyuncu
 geldiğinde onu yarısı oynanmış bir maçın ortasına bırakır.
 
-Sonsuzluk "çok uzun süre" ile değil **durdurulmuş sayaç** ile sağlanır
-(`mp_warmup_pausetimer`): `mp_warmuptime`'a devasa bir değer yazmak işe yaramaz,
-çünkü ikinci oyuncu geldiğinde süreyi kısaltmak için warmup'ı yeniden başlatmak
-gerekir ve motor o noktada geçmiş süreyi korur.
+Sonsuzluk **uzun bir süre** ile sağlanır (`mp_warmuptime 3600`), sayaç
+dondurularak değil.
+
+> **`mp_warmup_pausetimer 1` KULLANMAYIN.** İlk akla gelen yol budur ve
+> görünüşte tam istenen şeyi yapar. Gerçekte CS2'de warmup sayacını dondurmak
+> **oyuncuları da dondurur**: doğuş noktasında kalırlar, hareket edemez ve ateş
+> edemezler. Canlı sunucuda bu saatlerce sürdü; sebep bulunana kadar spawn
+> koordinatlarından donma süresine kadar beş ayrı yerde arandı. Ölçümle
+> kesinleşti — eklenti kapalı: hareket var; eklenti açık, warmup yönetimi
+> kapalı: hareket var; warmup yönetimi açık: hareket yok.
+>
+> İkinci tuzak: **convar kalıcıdır.** Bir kez yazıldıktan sonra sunucuda kalır
+> ve *eklentiyi durdurmak onu geri almaz*. Bu yüzden "eklentiyi kapattım, hâlâ
+> donuyoruz" testi eklentiyi haksız yere aklar. Temiz ölçüm için haritanın da
+> yeniden yüklenmesi gerekir. Eklenti açılışta bir kez `mp_warmup_pausetimer 0`
+> yazarak bu mirası temizler.
+
+Sayaç işler ama bir saatin dolması beklenmez: ikinci oyuncu geldiği anda
+`mp_warmuptime 300` + `mp_warmup_start` ile beş dakikaya iner. Dolarsa da zararı
+yoktur — maç başlar, tek oyuncu kalmışsa bir sonraki değerlendirmede yeniden
+sonsuz warmup'a dönülür.
+
+Warmup yönetimi tamamen kapatılabilir (`warmup.enabled: false`); o zaman warmup
+sunucunun kendi ayarlarına kalır. Teşhis için eklendi: warmup, oyunun
+zamanlayıcısını dışarıdan değiştiren tek parça, dolayısıyla bir donma
+şikayetinde ilk elenmesi gereken şüpheli odur.
 
 **Warmup, klasik 1v1 çoklu arenanın aynısıdır.** Arena eşleştirmesi, ışınlama,
 teçhizat, ladder ve rütbeler warmup'ta da aynı koddan geçer — oyuncular
@@ -211,10 +233,15 @@ oyunculara dokunulmaz — onları burada ışınlamak kavganın ortasındaki oyu
 iki saniyede bir doğuş noktasına geri çekerdi — ve silah yeniden seçilmez.
 
 **Warmup'ın bitişi motora bırakılmaz.** CS2, sayaç dolduğu hâlde warmup'tan
-çıkmayabiliyor; `mp_warmup_pausetimer 0` daha önce dondurulmuş bir bitiş anını
-her zaman geri getirmiyor. Bu yüzden sayaç warmup yeniden başlatılmadan **önce**
-serbest bırakılır, ve eklenti bitiş anını kendi okuyup geçtiyse `mp_warmup_end`
-yazar.
+çıkmayabiliyor. Eklenti bitiş anını kendi okur ve geçtiyse `mp_warmup_end` yazar.
+
+### Takım tanıtımı
+
+CS2 her round başında ajanları tanıtan kısa bir sinematik oynatır
+(`mp_team_intro_time`, varsayılan 6.5 saniye) ve o süre boyunca oyuncu doğuş
+noktasında bekler — hareket edemez, ateş edemez. Normal bir maçta bu maç başında
+bir kez oynadığı için kimse fark etmez; arena modunda roundlar saniyeler içinde
+döndüğü için her round yeniden tetiklenir. Eklenti bunu sıfırlar.
 
 ### Botlar
 
@@ -529,6 +556,7 @@ Tablolar ilk açılışta kendiliğinden oluşur:
 
 | Ayar | Varsayılan | Açıklama |
 |---|---|---|
+| `enabled` | `true` | Warmup yönetimi açık mı (kapalıyken warmup convar'larına dokunulmaz) |
 | `minimum-players` | `2` | Maçın başlaması için gereken en az oyuncu (altında sonsuz warmup) |
 | `countdown-seconds` | `300` | Yeterli oyuncu toplandığında çalışan geri sayım |
 

@@ -306,6 +306,27 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         Server.ExecuteCommand("mp_match_end_changelevel 0");
         Server.ExecuteCommand("mp_freezetime 0");
 
+        // Takim tanitimi sinematigi KAPALI.
+        //
+        // CS2 her round basinda ajanlari tanitan kisa bir sinematik oynuyor ve
+        // o sure boyunca oyuncu dogus noktasinda duruyor: hareket edemiyor,
+        // ates edemiyor. Normal bir macta mac basinda bir kez oynadigi icin
+        // kimse fark etmiyor. Arena modunda roundlar saniyeler icinde dondugu
+        // icin her round yeniden tetikleniyor ve sonucu kalici donma oluyor.
+        //
+        // Varsayilan 6.5 saniye; bir arena roundu genellikle daha kisa surer.
+        Server.ExecuteCommand("mp_team_intro_time 0");
+
+        // Warmup sayaci ASLA DONDURULMUS BIRAKILMAMALI.
+        //
+        // mp_warmup_pausetimer 1 CS2'de oyunculari da donduruyor -- dogus
+        // noktasinda kalip hareket ve ates edemiyorlar. Eklenti artik bu
+        // komutu hic kullanmiyor, ama convar kalici: daha onceki bir surumun
+        // ya da baska bir eklentinin biraktigi deger sunucuda oldugu gibi
+        // duruyor ve eklentiyi durdurmak onu geri almiyor. Acilista bir kez
+        // sifirlamak, o mirasi temizliyor.
+        Server.ExecuteCommand("mp_warmup_pausetimer 0");
+
         // Round temposu: 1v1'de bir round saniyeler suruyor, dakikalar degil.
         // Uzun roundtime, kazanan belli olduktan sonra bos bekleme demek.
         Server.ExecuteCommand("mp_roundtime 1.5");
@@ -448,7 +469,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _waiting.Enqueue(player);
     }
 
-    private void ReviewWarmup() => _warmup.Evaluate(ActivePlayerCount, GameRules);
+    private void ReviewWarmup()
+    {
+        if (Config.Warmup.Enabled)
+            _warmup.Evaluate(ActivePlayerCount, GameRules);
+    }
 
     /// <summary>
     /// Yeni gelene modu ve komutlari anlatir.
@@ -1262,7 +1287,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         SyncPlayers(retryProfiles: false);
 
         var gameRules = GameRules;
-        _warmup.Evaluate(ActivePlayerCount, gameRules);
+        if (Config.Warmup.Enabled)
+            _warmup.Evaluate(ActivePlayerCount, gameRules);
 
         if (gameRules?.WarmupPeriod != true || !EnsureArenas())
             return;
