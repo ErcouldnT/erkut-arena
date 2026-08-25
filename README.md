@@ -295,16 +295,59 @@ Tek oyuncu kaldığında çözüm bot değil, sonsuz warmup'tır.
 Her round türünün bir **ağırlığı** var; toplam 100 olacak şekilde seçildiği için
 doğrudan yüzde olarak okunur:
 
+**Klasik turlar**
+
 | Round | % | Round | % |
 |---|---:|---|---:|
-| Tüfek | 40 | SMG | 10 |
-| Tabanca | 14 | Scout | 6 |
-| Deagle | 8 | Pompalı | 5 |
-| AWP | 10 | Bıçak | 5 |
-| | | LMG | 2 |
+| Tüfek | 25 | Pompalı | 4 |
+| Tabanca | 10 | Bıçak | 4 |
+| Deagle | 6 | LMG | 2 |
+| AWP | 6 | Scout | 5 |
+| SMG | 6 | | |
+
+**Eğlence turları**
+
+| Round | % | İçerik |
+|---|---:|---|
+| Sadece El Bombası | 5 | 3× HE, **sınırsız**, zırh yok |
+| Flash + Bomba | 4 | 2× flash + 1× HE, zırh yok |
+| Sınırsız Molotof | 4 | Molotof (CT tarafında Incendiary), zırh yok |
+| Kör Dövüş | 4 | AK47 + round başında 3.5 sn körlük |
+| Sessiz | 4 | M4A1-S / USP-S, ayak sesi kapalı |
+| Dürbünsüz AWP | 4 | AWP, dürbün kilitli |
+| Sis ve Zeus | 3 | Sınırsız sis + 1 Zeus |
+| Dürbünsüz Scout | 3 | SSG08, dürbün kilitli |
+| Zeus | 1 | Tek şarj + bıçak, zırh yok |
 
 Eşit dağıtım bıçak roundunu tüfek kadar sık getiriyor ve sunucunun temposunu
 dağıtıyordu. Ağırlıklar yapılandırmadan değiştirilebilir (`rounds.weights`).
+
+**Uygulama notları.** Bomba turlarında zırh yok: zırhlı oyuncuyu HE ile
+öldürmek üç isabet istiyor ve düello çıkmaza giriyor. Taşıma limitleri
+(`ammo_grenade_limit_*`) yükseltiliyor — motor varsayılanda tür başına bir tane
+veriyor ve fazla `GiveNamedItem` çağrılarını **sessizce yok sayıyor**, yani
+oyuncu eksik bombayla doğar ve sebebi görünmez. Sınırsız turlarda atılan
+bombanın yerine bir kare sonra yenisi konur; gecikme şart, çünkü olay anında
+bomba henüz oyuncunun elinden ayrılmamış oluyor. Yalnızca **el bombaları**
+yenilenir — her atışta yenilenen bir Zeus, her isabetin kesin ölüm olduğu bir
+turda tur olmaktan çıkarırdı.
+
+Yangın bombası motorda iki ayrı eşya: terörist tarafında Molotov, karşı tarafta
+Incendiary. Yanlışını vermek sessizce başarısız oluyor, dönüşüm teçhizat
+verilirken yapılıyor.
+
+**Dürbün kilidi:** CS2'de dürbünü kapatan bir ayar yok. Dürbün ikincil ateşle
+açıldığı için asıl engel orada — silahın ikincil ateşi her tikte erişilemeyecek
+bir tike itiliyor. Yakınlaştırma seviyesini sıfırlamak yedek olarak kalıyor:
+istemci dürbünü kendi tahmin ettiği için kilit devreye girmeden önce ekran
+yakınlaşmış olabiliyor.
+
+**Sessiz round** ayak seslerini kapatıyor ve bu sunucu geneli bir ayar. Turlar
+convar taşıyabiliyor, tur değişince `RoundConvars` onları varsayılanına geri
+çekiyor — yoksa ayak sesleri kalıcı olarak kapalı kalır ve birkaç round sonra
+sebebini bulmak imkânsız hale gelir. Geri yazılacak değer, ilk ezme anında
+motordan okunuyor; elle yazılmış bir varsayılan listesi, yönetici o ayarı kendi
+değiştirdiğinde yanlış değeri geri yazardı.
 
 **Tur sunucu geneli seçilir.** Bir roundda bütün arenalar aynı türü oynar, yani
 tüfek roundu tüm sunucuda aynı anda gelir ve üst üste tekrarlayabilir. Arena
@@ -318,7 +361,7 @@ Her round için seçilen tür ve ağırlığı log'a yazılır; dağılımı do�
 güvenilir yolu budur:
 
 ```
-Round turu: rifle (agirlik 40/100).
+Round turu: rifle (agirlik 25/100).
 ```
 
 **Silah seçimi:** oyuncu `!guns` ile favorisini seçtiyse o gelir. Seçmediyse o
@@ -338,14 +381,56 @@ Arena roundunu kazanan skor tablosunda bir yıldız alır. Motorun kendi MVP
 seçimi engellenir: tüm round'a bakıp tek bir MVP seçer, oysa aynı anda on altı
 kavga bitiyor ve her birinin kendi kazananı var.
 
-### Rütbeler
+### İsim etiketi
 
-Arena sırası skor tablosunda klan etiketi olarak **askeri rütbe** şeklinde
-görünür: en üst arena Mareşal, en alt Er. Numara yerine rütbe kullanmak
-sıralamayı açıklama gerektirmeden okunur kılıyor.
+Rütbe ve sıralama **oyuncunun adının içine** yazılır:
 
-Rütbe listesi on beş kademeli ve arena indeksi buna orantılı eşlenir, yani
-harita sekiz arena da sunsa yirmi beş de sunsa uçlar sabit kalır.
+```
+[Onbaşı #3] Maotund          — oynayan
+[AFK][Onbaşı #3] Maotund     — izleyicide
+```
+
+Klan etiketi skor tablosunda görünüyor ama **kill feed'de görünmüyor** — oyunun
+akışı sırasında kimin kimi öldürdüğü oradan okunuyor ve rütbe orada görünmezse
+pratikte hiç görünmüyor. Rütbe adın **önünde**, çünkü kill feed adı soldan
+kırpıyor ve sonda duran bir rütbe uzun adlarda kayboluyor.
+
+Sıralama pozisyonu tek sorguyla, bağlı tüm oyuncular için, otuz saniyede bir
+tazelenir. Yalnızca başkası puan aldıkça değiştiği için round başına sormak
+dakikada yüzlerce gereksiz sorgu olurdu.
+
+#### Ham ad nereden geliyor
+
+Süsleme adın içinde durduğu için motordaki ad artık ham ad değil. Ham adı
+metinden geri çıkarmaya çalışmak (baştaki köşeli parantezleri atmak gibi) bir
+**tahmindir ve kandırılabilir**: adı `[EU] Nick` olan oyuncu etiketini
+kaybeder, `[Orgeneral #1] Nick` yazan biri kendini rütbeli gösterebilir.
+
+Bu yüzden ham ad tahmin edilmiyor, **kaydediliyor**. Üç kaynak, öncelik
+sırasıyla:
+
+| Kaynak | Ne zaman doğru | Ne zaman yetersiz |
+|---|---|---|
+| **Steam Web API** | Her zaman — CS2'de oyun içi ad zaten Steam profil adı | Anahtar yoksa ya da Steam'e ulaşılamazsa |
+| Veritabanı | Yeniden başlatmadan sonra | Oyuncu adını değiştirmişse eskisini verir |
+| Oturum kaydı | Bağlanma anında alınır, kayıt yenilense de kalır | Eklenti süslenmiş adların üzerine yüklendiyse süslü olur |
+
+Steam birincil kaynak, diğer ikisi cevabı gelene kadarki ara değerler. Sorgu
+oyuncu başına bir kez, SteamID doğrulanır doğrulanmaz yapılır; deneme her
+nabızda tekrarlanır çünkü SteamID bağlanma anında hazır olmayabiliyor.
+
+Anahtar yoksa Steam katmanı sessizce kapalı — zorunlu tutmak, anahtarı olmayan
+bir sunucuda eklentiyi çalışmaz hale getirirdi. Ayar: `names.steam-api-key`.
+
+Eklenti boşaltılırken adlar eski haline getirilir. Süsleme adın içinde durduğu
+için temizlemeden çıkmak, bir sonraki yüklemenin onu ham ad sanması ve her
+yüklemede bir kat daha birikmesi demek.
+
+### Rütbe listesi
+
+On beş kademe, en düşükten en yükseğe: Er, Onbaşı, Çavuş, Başçavuş, Teğmen,
+Üsteğmen, Yüzbaşı, Binbaşı, Yarbay, Albay, Tuğgeneral, Tümgeneral, Korgeneral,
+Orgeneral, Mareşal. Eşikler [Puan ve rütbe](#puan-ve-rütbe) bölümünde.
 
 ### Dil ve ülke
 
@@ -355,6 +440,20 @@ girişi herkese duyurulur ("X, Türkiye ülkesinden bağlandı").
 Sorgu **sunucudan çıkmaz**: yerel bir MaxMind GeoLite2 veritabanı kullanılır.
 Ücretsiz IP servislerine HTTP atmak daha kolay olurdu ama her oyuncunun IP'sini
 üçüncü tarafa göndermek demekti.
+
+**Diller:** Türkçe, İngilizce, Rusça, Almanca, Fransızca — beşi de eksiksiz
+(78 anahtar). Ülke eşlemesi:
+
+| Dil | Ülkeler |
+|---|---|
+| `tr` | TR, AZ |
+| `ru` | RU, BY, KZ, KG, UA, MD, UZ, TJ, AM, GE |
+| `de` | DE, AT, CH, LI |
+| `fr` | FR, BE, LU, MC |
+
+Çevirisi olmayan yerel dil yerine komşu bir dile yönlendirmek İngilizce'ye
+düşmekten iyi bir tahmin (Belçika→Fransızca, İsviçre→Almanca). Listede olmayan
+ülke sunucu diline düşer.
 
 Ayar CounterStrikeSharp'ın kendi dil kaydına yazıldığı için sadece bu eklentinin
 değil, `ForPlayer` kullanan **her** eklentinin metinlerini etkiler. Oyuncu
@@ -592,6 +691,7 @@ Tablolar ilk açılışta kendiliğinden oluşur:
 | Ayar | Varsayılan | Açıklama |
 |---|---|---|
 | `enabled` | `true` | Warmup yönetimi açık mı (kapalıyken warmup convar'larına dokunulmaz) |
+| `switch-delay-seconds` | `10` | Durum değişmeden önce oyuncu sayısının kaç saniye sabit kalması gerektiği |
 | `minimum-players` | `2` | Maçın başlaması için gereken en az oyuncu (altında sonsuz warmup) |
 | `countdown-seconds` | `300` | Yeterli oyuncu toplandığında çalışan geri sayım |
 
@@ -608,11 +708,30 @@ Tanınmayan bir ad sessizce yutulmaz, log'a uyarı olarak yazılır.
 
 > Bot ayarı yoktur: sunucuda bot çalışmaz, kota her nabızda sıfırda tutulur.
 
+### scoring
+
+| Ayar | Varsayılan | Açıklama |
+|---|---|---|
+| `win` | `3` | Aynı basamaktan birini yenmek |
+| `win-against-higher` | `5` | Üst arenadan düşmüş birini yenmek |
+| `win-against-lower` | `2` | Alt arenadan çıkmış birini yenmek |
+| `streak-length` | `3` | Kaç galibiyette bir seri ödülü (0=kapalı) |
+| `streak-bonus` | `2` | Seri ödülü |
+
+### names
+
+| Ayar | Varsayılan | Açıklama |
+|---|---|---|
+| `steam-api-key` | `""` | Ham adı Steam'den sormak için. Boşsa katman kapalı. |
+
+Anahtar [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey)
+adresinden alınır.
+
 ### match
 
 | Ayar | Varsayılan | Açıklama |
 |---|---|---|
-| `score-limit` | `100` | Bu skora ulaşan olunca maç biter (0=kapalı) |
+| `score-limit` | `0` | Bu skora ulaşan olunca maç biter (0=kapalı, varsayılan) |
 | `on-score-limit` | `restart` | Maç bitince ne yapılsın |
 
 ### commands
@@ -882,14 +1001,20 @@ src/
     Arena.cs               tek arena: iki taraf, bir round, sonuç
     ArenaSeating.cs        takım, ışınlama, teçhizat, skor tablosu
     ArenaLadder.cs         merdiven mantığı — saf, motor çağrısı yok
+    RankLadder.cs          puandan rütbe
+    Scoring.cs             bir galibiyetin kaç puan ettiği
   Players/
     ArenaPlayer.cs         oyuncunun arena durumu
     PlayerRegistry.cs      bağlı oyuncular
     AfkService.cs          AFK geçişinin tek sahibi
     TeamChanges.cs         takım değişimi olayları
+    NameTags.cs            rütbeyi ve AFK işaretini adın içine yazar
+    OriginalNames.cs       ham adların oturum kaydı
   Rounds/
     RoundType.cs           round türleri, ağırlıklar ve katalog
     WeaponNames.cs         silahların gösterilen adları
+    NoScopeGuard.cs        dürbünsüz turlarda ikincil ateş kilidi
+    RoundConvars.cs        tur başına sunucu ayarı, dönüşte geri alma
   Bots/BotGuard.cs         sunucuyu botsuz tutar
   Stats/StatsTracker.cs    kill/ölüm/round toplama
   Match/
@@ -899,7 +1024,10 @@ src/
     ArenaCommands.cs       sohbet komutları
     QuickGunCommands.cs    !rifle ak47 gibi hızlı seçim
     PreferencesMenu.cs     !guns ve !rounds menüleri
-  Localization/Chat.cs     oyuncu başına metin
+  Localization/
+    Chat.cs                oyuncu başına metin
+    GeoLocator.cs          ülke tespiti ve ülke→dil eşlemesi
+    SteamNames.cs          Steam profil adı sorgusu
   Data/ArenaDatabase.cs    MariaDB erişimi
 ```
 
@@ -923,7 +1051,50 @@ kendi hatasını yutar ve loglar.
 - Ülke→dil eşlemesi yalnızca çevirisi bulunan diller için tanımlıdır; listede
   olmayan ülkeler sunucu diline düşer.
 - `EventRoundEnd` bu modda tetiklenmediği için round sonuçları ölüm
-  olaylarından türetilir; round'u eklenti sonlandırır.
+  olaylarından türetilir.
+
+### Motorun round bitirme çağrısı çalışmıyor
+
+`CCSGameRules.TerminateRound` bu sunucuda `Invalid function pointer` atıyor.
+İmza CounterStrikeSharp'ın gamedata'sında var ama güncel CS2 binary'siyle
+eşleşmiyor, tarama başarısız oluyor. **Bu eklentiye özgü değil** — aynı çağrıyı
+kullanan her eklenti aynı şeyi yaşar.
+
+Sonucu ağırdı: round yalnızca `mp_roundtime` dolunca bitiyordu, yani ölen
+oyuncu doksan saniye ölü bekliyordu. Çağrı artık bir kez denenip bırakılıyor ve
+turları nabız çeviriyor; motorun round'u arka planda akmaya devam ediyor ve
+hiçbir şey ona bağlı değil. CSSharp gamedata'sı güncellenirse çağrı
+kendiliğinden yeniden devreye girer.
+
+### Rütbe adın içinde tek bir dilde
+
+Ad **tek bir ağ değişkeni**: bütün istemcilere aynı dize gidiyor ve okuyana
+göre değiştirilemiyor. Yani "herkes benim rütbemi kendi dilinde görsün" CS2'de
+adlar için mümkün değil — bir dil seçmek zorunlu.
+
+Seçim, **adın sahibinin dili**: Türk oyuncu `Onbaşı`, Rus oyuncu `Ефрейтор`
+taşır. Alternatifler sunucu dili (herkes kendi rütbesini yabancı dilde görürdü)
+ya da dilden bağımsız bir rozet (`[VII #3]` gibi — kimse yabancı dil görmez ama
+rütbe adları kaybolur). Sohbet, `!stats`, `!top` ve menüler **okuyanın dilinde**
+üretiliyor; kısıt yalnızca adı ve klan etiketini kapsıyor.
+
+### Doğuş noktası sızıntısı
+
+`Remove()` çağrısı CS2'de her zaman tutmuyor: teleport hedefleri her yüklemede
+yine bulunuyor ve doğuş noktası sayısı eklenti arka arkaya yeniden
+yüklendiğinde artabiliyor (log'da `32 → 64 → 96 eski dogus noktasi silindi`).
+
+Etkisi düşük — noktalar zaten arena konumlarında ve oyuncuyu nasılsa ışınlıyoruz
+— ve harita değişimi hepsini sıfırlıyor. Üretimde eklenti sık yeniden
+yüklenmediği için pratikte görünmüyor.
+
+### Henüz canlı test edilmemiş
+
+- Eğlence turlarının tamamı (dürbün kilidi, sınırsız molotof, kör dövüş,
+  sessiz round, sis+Zeus)
+- Puan birikimi ve rütbe atlama eşikleri
+- Steam ad sorgusunun canlı akışta doğru adı getirmesi
+- Rusça / Almanca / Fransızca metinlerin oyun içinde doğru görünmesi
 
 ---
 
