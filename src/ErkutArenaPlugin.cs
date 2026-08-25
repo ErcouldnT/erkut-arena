@@ -50,6 +50,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private Chat _chat = null!;
     private MatchWatcher _match = null!;
     private WarmupDirector _warmup = null!;
+    private readonly NoScopeGuard _noScope = new();
     private string _currentMap = "";
 
     /// <summary>
@@ -159,6 +160,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         Logger.LogInformation("Yukleniyor (hotReload={0}). Harita: '{1}'.", hotReload, Server.MapName);
 
+        // Durbunsuz roundlarin tek uygulanma yolu her tikte yakinlastirmayi
+        // sifirlamak. Izlenen liste tur basina kuruluyor, bu yuzden durbunsuz
+        // round yokken tik bedava donuyor.
+        RegisterListener<Listeners.OnTick>(_noScope.Tick);
+
         RegisterListener<Listeners.OnMapStart>(OnMapStart);
         RegisterListener<Listeners.OnClientPutInServer>(OnClientPutInServer);
         RegisterListener<Listeners.OnClientDisconnect>(OnClientDisconnect);
@@ -194,6 +200,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _arenas.Clear();
         _waiting.Clear();
         _players.Clear();
+        _noScope.Clear();
         _bots.OnMapStart();
         _match.OnMapStart();
         _warmup.OnMapStart();
@@ -359,6 +366,14 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         // dogrudan bozuyor -- ve karsi taraf da ayni korumaya sahip oldugu
         // icin ikisi de birbirine zarar veremeden bakisiyor.
         Server.ExecuteCommand("mp_respawn_immunitytime 0");
+
+        // El bombasi tasima sinirlari. Varsayilanlar tur basina bir adet;
+        // sadece-bomba roundunda uc patlayici verebilmek icin yukseltiliyor.
+        // Sinir asilirsa fazla GiveNamedItem cagrisi sessizce yok sayiliyor --
+        // yani oyuncu eksik bombayla doguyor ve sebebi gorunmuyor.
+        Server.ExecuteCommand("ammo_grenade_limit_total 6");
+        Server.ExecuteCommand("ammo_grenade_limit_default 3");
+        Server.ExecuteCommand("ammo_grenade_limit_flashbang 2");
 
         // Round temposu: 1v1'de bir round saniyeler suruyor, dakikalar degil.
         // Uzun roundtime, kazanan belli olduktan sonra bos bekleme demek.
@@ -1145,6 +1160,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
                 Announce(arenaRef, second, first, type);
             });
         }
+
+        // Durbunsuz roundda oynayanlari topla; tik bunlari kapali tutacak.
+        _noScope.Watch(_arenas
+            .Where(a => a.RoundType is { NoScope: true })
+            .SelectMany(a => a.Players));
 
         LogAssignments();
 

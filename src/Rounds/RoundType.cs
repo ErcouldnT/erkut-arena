@@ -20,6 +20,16 @@ namespace ErkutArena.Rounds;
 /// Oyuncunun !guns ile secebilecegi ana silahlar. Bos ise bu roundda secim yok
 /// (AWP roundu AWP'dir, secenegi olmasi anlamsiz).
 /// </param>
+/// <param name="Extras">
+/// Ana ve yan silahin yaninda verilen esyalar -- el bombalari, Zeus. Ayni
+/// esyayi birden fazla kez yazmak o kadar adet veriyor; motorun tasima
+/// siniri (ammo_grenade_limit_*) buna izin verecek sekilde ayarlanmis olmali.
+/// </param>
+/// <param name="NoScope">
+/// Durbun kullanimi engellensin mi. Motorun bunu kapatan bir ayari yok;
+/// engelleme <see cref="NoScopeGuard"/> tarafindan her tikte yakinlastirmayi
+/// sifirlayarak yapiliyor.
+/// </param>
 /// <param name="Weight">
 /// Bu turun secilme agirligi. Buyuk deger daha sik demek. Esit agirlik
 /// vermek her turu ayni sikilikta getiriyor ve bicak roundu tufek roundu
@@ -31,6 +41,8 @@ public sealed record RoundType(
     CsItem? Primary,
     CsItem? Secondary,
     IReadOnlyList<CsItem>? Alternatives = null,
+    IReadOnlyList<CsItem>? Extras = null,
+    bool NoScope = false,
     bool Armor = true,
     bool Helmet = true,
     bool EnabledByDefault = true,
@@ -38,6 +50,9 @@ public sealed record RoundType(
 {
     /// <summary>Bu roundda oyuncunun secim yapabilecegi silahlar.</summary>
     public IReadOnlyList<CsItem> Choices => Alternatives ?? [];
+
+    /// <summary>Silahlarin yaninda verilen esyalar.</summary>
+    public IReadOnlyList<CsItem> Items => Extras ?? [];
 
     public bool HasChoices => Choices.Count > 0;
 
@@ -59,22 +74,22 @@ public static class RoundCatalog
         // Agirliklar oyunun temposunu belirliyor: tufek roundu en sik, egzotik
         // turler nadir. Toplam 100 olacak sekilde secildi, boylece degerler
         // dogrudan yuzde olarak okunuyor.
-        new(0, "round.rifle", CsItem.AK47, CsItem.Deagle, Weight: 35,
+        new(0, "round.rifle", CsItem.AK47, CsItem.Deagle, Weight: 32,
             Alternatives: [CsItem.AK47, CsItem.M4A1S, CsItem.M4A4, CsItem.Galil, CsItem.Famas, CsItem.AUG, CsItem.SG553]),
 
-        new(1, "round.pistol", null, CsItem.USPS, Weight: 15,
+        new(1, "round.pistol", null, CsItem.USPS, Weight: 12,
             Alternatives: [CsItem.USPS, CsItem.Glock, CsItem.P250, CsItem.FiveSeven, CsItem.Tec9, CsItem.CZ75, CsItem.P2000, CsItem.Elite, CsItem.Deagle, CsItem.Revolver]),
 
-        new(2, "round.deagle", null, CsItem.Deagle, Weight: 10),
+        new(2, "round.deagle", null, CsItem.Deagle, Weight: 6),
 
-        new(3, "round.awp", CsItem.AWP, CsItem.Deagle, Weight: 10),
+        new(3, "round.awp", CsItem.AWP, CsItem.Deagle, Weight: 8),
 
-        new(4, "round.scout", CsItem.SSG08, CsItem.Deagle, Weight: 8),
+        new(4, "round.scout", CsItem.SSG08, CsItem.Deagle, Weight: 5),
 
-        new(5, "round.smg", CsItem.MP9, CsItem.Glock, Weight: 10,
+        new(5, "round.smg", CsItem.MP9, CsItem.Glock, Weight: 8,
             Alternatives: [CsItem.MP9, CsItem.MP7, CsItem.MP5SD, CsItem.UMP45, CsItem.P90, CsItem.Mac10, CsItem.Bizon]),
 
-        new(6, "round.shotgun", CsItem.Nova, CsItem.Glock, Weight: 5,
+        new(6, "round.shotgun", CsItem.Nova, CsItem.Glock, Weight: 4,
             Alternatives: [CsItem.Nova, CsItem.XM1014, CsItem.MAG7, CsItem.SawedOff]),
 
         new(7, "round.lmg", CsItem.M249, CsItem.Glock, Weight: 2,
@@ -82,7 +97,33 @@ public static class RoundCatalog
 
         // Bicak roundunda zirh yok: tek vurusla bitmesi gereken bir round,
         // zirh verirsek karsilikli birkac vurus gerekiyor ve tempo bozuluyor.
-        new(8, "round.knife", null, null, Armor: false, Helmet: false, Weight: 5),
+        new(8, "round.knife", null, null, Armor: false, Helmet: false, Weight: 4),
+
+        // --- eglence turleri ------------------------------------------------
+        //
+        // Id'ler 9'dan devam ediyor ve bir daha degistirilemez: oyuncu
+        // tercihleri veritabaninda bu sayilarla duruyor.
+
+        // Sadece el bombasi. Zirh yok: zirhli bir oyuncuyu el bombasiyla
+        // oldurmek uc isabet istiyor ve round suruncemede kaliyor.
+        new(9, "round.grenade", null, null,
+            Extras: [CsItem.HighExplosiveGrenade, CsItem.HighExplosiveGrenade, CsItem.HighExplosiveGrenade],
+            Armor: false, Helmet: false, Weight: 6),
+
+        // Sis + patlayici: once korlestir, sonra at.
+        new(10, "round.flashnade", null, null,
+            Extras: [CsItem.FlashbangGrenade, CsItem.FlashbangGrenade, CsItem.HighExplosiveGrenade],
+            Armor: false, Helmet: false, Weight: 5),
+
+        // Durbunsuz AWP: govdeye tek isabet yine oldurur, ama nisan almak
+        // tamamen refleks meselesi olur.
+        new(11, "round.awp_noscope", CsItem.AWP, null, NoScope: true, Weight: 4),
+
+        new(12, "round.scout_noscope", CsItem.SSG08, null, NoScope: true, Weight: 3),
+
+        // Zeus: tek sarj, isabet ederse kesin olum. Iskalarsan bicak kaldi.
+        new(13, "round.zeus", null, null,
+            Extras: [CsItem.Zeus], Armor: false, Helmet: false, Weight: 1),
     ];
 
     private static readonly Dictionary<int, RoundType> ById = All.ToDictionary(r => r.Id);

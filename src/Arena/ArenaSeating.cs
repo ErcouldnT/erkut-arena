@@ -299,6 +299,12 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         if (secondary is { } s)
             player.Controller.GiveNamedItem(s);
 
+        // Ek esyalar: el bombalari, Zeus. Ayni esya birden fazla kez yazildiysa
+        // o kadar adet veriliyor -- motorun tasima siniri izin verdigi surece
+        // (bkz. ammo_grenade_limit_* ayarlari).
+        foreach (var extra in roundType.Items)
+            player.Controller.GiveNamedItem(extra);
+
         pawn.ArmorValue = roundType.Armor ? 100 : 0;
 
         // Kask ayri bir alan: zirhli ama kasksiz roundlar kafadan tek vurusla

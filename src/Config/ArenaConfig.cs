@@ -189,15 +189,20 @@ public sealed class RoundOptions
     [JsonPropertyName("weights")]
     public Dictionary<string, int> Weights { get; set; } = new()
     {
-        ["rifle"] = 40,
-        ["pistol"] = 14,
-        ["deagle"] = 8,
-        ["awp"] = 10,
-        ["scout"] = 6,
-        ["smg"] = 10,
-        ["shotgun"] = 5,
+        ["rifle"] = 32,
+        ["pistol"] = 12,
+        ["deagle"] = 6,
+        ["awp"] = 8,
+        ["scout"] = 5,
+        ["smg"] = 8,
+        ["shotgun"] = 4,
         ["lmg"] = 2,
-        ["knife"] = 5,
+        ["knife"] = 4,
+        ["grenade"] = 6,
+        ["flashnade"] = 5,
+        ["awp_noscope"] = 4,
+        ["scout_noscope"] = 3,
+        ["zeus"] = 1,
     };
 }
 
