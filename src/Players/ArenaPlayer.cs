@@ -58,6 +58,24 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
     public bool TeamChangeByPlugin { get; set; }
 
     /// <summary>
+    /// En son duyurulan rakibin adi; rakipsizken null.
+    ///
+    /// Duyurunun tekrarini onlemek icin tutuluyor. Turler kavga temposuyla
+    /// dondugu icin her turda sohbete yazmak, oyuncunun konusmasini imkansiz
+    /// kilan bir akis uretiyor.
+    /// </summary>
+    public string? LastOpponent { get; set; }
+
+    /// <summary>
+    /// Oyuncuya daha once tur duyurusu yapildi mi.
+    ///
+    /// "Rakip yok" durumu ile "henuz hicbir sey duyurulmadi" durumunu ayirt
+    /// etmek icin gerekli: ikisinde de LastOpponent null oluyor ve tek basina
+    /// bakildiginda bos sunucuya ilk giren oyuncu hicbir mesaj almiyordu.
+    /// </summary>
+    public bool HasAnnounced { get; set; }
+
+    /// <summary>
     /// Gecen roundda rakipsiz mi kaldi.
     ///
     /// Tek sayida oyuncu varsa biri mutlaka rakipsiz kalir ve o kisi daima

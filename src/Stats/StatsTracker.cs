@@ -50,7 +50,12 @@ public sealed class StatsTracker(StatsOptions options, ArenaDatabase? database)
         if (!Enabled)
             return;
 
-        bool involvesBot = victim.IsBot || attacker is null || attacker.IsBot;
+        // Saldiran YOKSA bu bir bot maci degil, dunya olumudur: dusme,
+        // bogulma, harita hasari. Onceki surum null saldirani bot sayip
+        // olumu hic kaydetmiyordu, yani kendini oldurmenin sicilde hicbir
+        // izi kalmiyordu -- ve "kendini oldurme kill sayilmaz ama olum
+        // sayilir" diyen alttaki kod hicbir zaman calismiyordu.
+        bool involvesBot = victim.IsBot || (attacker is not null && attacker.IsBot);
         if (involvesBot && !options.CountBotFights)
             return;
 

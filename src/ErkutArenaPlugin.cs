@@ -1011,15 +1011,35 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (player is null || !player.IsValid || player.IsBot)
             return;
 
+        // DUYURU YALNIZCA RAKIP DEGISTIGINDE SOHBETE GIDIYOR.
+        //
+        // Turler artik kavgalarin temposuyla donuyor -- bes on saniyede bir --
+        // ve her turda sohbete satir basmak, oyuncunun konusmasini imkansiz
+        // kilan bir akis uretiyor. Ozellikle rakipsiz kalan oyuncu ayni
+        // "rakip yok" mesajini saniyeler arayla tekrar tekrar aliyordu.
+        //
+        // Ekranin ortasindaki panel her turda cikmaya devam ediyor: round
+        // turunu ve rakibi orada gormek zaten yeterli, ve kayboldugu icin
+        // birikmiyor.
+        string? previous = player.LastOpponent;
+        bool firstTime = !player.HasAnnounced;
+
+        player.LastOpponent = opponent?.Name;
+        player.HasAnnounced = true;
+
         if (opponent is null)
         {
-            _chat.Send(player, "arena.no_opponent");
+            if (firstTime || previous is not null)
+                _chat.Send(player, "arena.no_opponent");
+
             return;
         }
 
         string roundName = _chat.Text(player.Controller, roundType.TranslationKey);
 
-        _chat.Send(player, "arena.round_start", arena.DisplayNumber, opponent.Name, roundName);
+        if (firstTime || previous != opponent.Name)
+            _chat.Send(player, "arena.round_start", arena.DisplayNumber, opponent.Name, roundName);
+
         _chat.SendHud(player.Controller, "arena.round_start_hud",
             arena.DisplayNumber, roundName, opponent.Name);
     }
@@ -1059,17 +1079,29 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         var ready = new List<ArenaPlayer>();
         var stillWaiting = new List<ArenaPlayer>();
 
+        // Kuyruktan atmanin olcutu KAYITTAN DUSMUS OLMAK, "su an gecerli
+        // degil" degil.
+        //
+        // Yeni baglanan oyuncu kuyruga giriyor ama haritayi yuklerken bir
+        // sure "bagli" sayilmiyor, yani IsValid false donuyor. Gecerliligi
+        // olcut alan onceki surum onu kuyruktan atiyordu -- ve kayitta zaten
+        // durdugu icin bir daha hicbir yere eklenmiyordu: oyuncu sunucuda
+        // gorunuyor ama hicbir zaman arena almiyordu. Turlar artik birkac
+        // saniyede bir dondugu icin bu, giren neredeyse herkesin basina
+        // gelecek bir zamanlama.
+        var known = _players.All;
+
         while (_waiting.Count > 0)
         {
             var p = _waiting.Dequeue();
 
-            if (!p.IsValid)
+            if (!known.Contains(p))
                 continue;
 
-            if (p.IsAfk)
-                stillWaiting.Add(p);
-            else
+            if (p.IsValid && !p.IsAfk)
                 ready.Add(p);
+            else
+                stillWaiting.Add(p);
         }
 
         foreach (var p in stillWaiting)

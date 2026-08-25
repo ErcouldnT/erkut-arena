@@ -67,6 +67,13 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
 
     private WarmupMode _mode = WarmupMode.Unknown;
 
+    /// <summary>Gecise aday durum ve ne zamandan beri isteniyor.</summary>
+    private WarmupMode _wanted = WarmupMode.Unknown;
+    private float _wantedSince;
+
+    /// <summary>Warmup'in en son yeniden baslatildigi an.</summary>
+    private float _lastWarmupStart;
+
     /// <summary>Warmup'i zorla bitirme komutunun en son yazildigi an.</summary>
     private float _lastForcedEnd;
 
@@ -79,6 +86,9 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
     {
         _mode = WarmupMode.Unknown;
         _lastForcedEnd = 0;
+        _lastWarmupStart = 0;
+        _wanted = WarmupMode.Unknown;
+        _wantedSince = 0;
     }
 
     /// <summary>
@@ -96,32 +106,40 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
 
         if (activePlayers < needed)
         {
-            bool changed = _mode != WarmupMode.Endless;
-            _mode = WarmupMode.Endless;
-
-            // Convar'lar durum degistiginde yaziliyor, AMA motor gercekten
-            // warmup'ta degilse tekrar deneniyor.
-            //
-            // Ikinci sart hibernasyon icin var: son oyuncu ciktiginda sunucu
-            // uykuya geciyor ve o anda kuyruga verilen komutlarin islenecegi
-            // garanti degil. Yalnizca duruma bakan bir kontrol, kendini
-            // "sonsuz warmup'tayim" saydigi halde aslinda mac icinde uyumus
-            // bir sunucuyu hicbir zaman duzeltemezdi -- ve uyanan sunucuya
-            // giren ilk oyuncu yarim kalmis bir macin ortasina duserdi.
-            //
-            // Tekrar yazmak zararsiz: sayac zaten dondurulmus durumda.
-            if (changed || !inWarmup)
-                ApplyEndless();
-
-            // Duyuru yalnizca gercek gecislerde. Yukaridaki tekrar denemeye
-            // bagli olsaydi, motor bir sebeple warmup'a girmedigi surece
-            // sohbete iki saniyede bir ayni satir duserdi.
-            if (changed)
+            if (_mode == WarmupMode.Endless)
             {
-                chat.Broadcast("warmup.endless", needed);
-                logger.LogInformation(
-                    "Sonsuz warmup: {0} aktif oyuncu var, {1} gerekiyor.", activePlayers, needed);
+                // Zaten sonsuz warmup'tayiz. Motor warmup'ta degilse komutlar
+                // tutmamis demektir ve yeniden yazilmasi gerekiyor -- ama
+                // SEYREK ve GORUNUR sekilde.
+                //
+                // Bu satirin korumasiz hali her nabizda kosuyor ve
+                // mp_warmup_start yaziyordu. Motor bir sebeple warmup'a
+                // girmediginde sonucu iki saniyede bir round yeniden
+                // baslatmakti: oyuncular surekli dogus noktasina cekilip
+                // donduruluyordu. Log'da iz yoktu, cunku duyuru yalnizca
+                // durum degisiminde basiliyordu -- sessiz bir dongu.
+                if (!inWarmup)
+                    ReapplyEndless();
+
+                ClearSettle();
+                return;
             }
+
+            // Oyuncu sayimi kisa sureligine yaniltiyor: baglanan oyuncu
+            // haritayi yuklerken "bagli" sayilmiyor, ayrilanin kaydi birkac
+            // kare gec siliniyor. Sayim 2 ile 1 arasinda gidip geliyor ve her
+            // gidis gelis warmup durumunu degistiriyordu -- canli sunucuda
+            // kirk saniyede uc kez. Her degisim bir round yeniden baslatma
+            // demek. Durumun once oturmasini bekliyoruz.
+            if (!Settled(WarmupMode.Endless))
+                return;
+
+            _mode = WarmupMode.Endless;
+            ApplyEndless();
+
+            chat.Broadcast("warmup.endless", needed);
+            logger.LogInformation(
+                "Sonsuz warmup: {0} aktif oyuncu var, {1} gerekiyor.", activePlayers, needed);
 
             return;
         }
@@ -130,6 +148,9 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
         {
             case WarmupMode.Unknown:
             case WarmupMode.Endless:
+                if (!Settled(WarmupMode.Countdown))
+                    break;
+
                 EnterCountdown();
                 break;
 
@@ -190,6 +211,67 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
         logger.LogInformation("Warmup suresi doldu ({0:F0}s gecti); zorla bitiriliyor.", now - end);
     }
 
+    /// <summary>
+    /// Istenen durumun yeterince uzun suredir istendigini dogrular.
+    /// </summary>
+    private bool Settled(WarmupMode wanted)
+    {
+        float now = Server.CurrentTime;
+
+        if (_wanted != wanted)
+        {
+            _wanted = wanted;
+            _wantedSince = now;
+        }
+
+        return now - _wantedSince >= Math.Max(0, options.SwitchDelaySeconds);
+    }
+
+    private void ClearSettle()
+    {
+        _wanted = _mode;
+        _wantedSince = Server.CurrentTime;
+    }
+
+    /// <summary>
+    /// Sonsuz warmup komutlarini yeniden yazar -- en fazla yarim dakikada bir.
+    ///
+    /// Aralik sart: mp_warmup_start round'u yeniden baslatiyor. Motorun komutu
+    /// islemesi birkac kare surebiliyor ve bu sirada tekrar yazmak round'u
+    /// tekrar tekrar bastan baslatmak demek. Motor gercekten kabul etmiyorsa
+    /// da iki saniyede bir denemenin faydasi yok, zarari cok.
+    /// </summary>
+    private void ReapplyEndless()
+    {
+        float now = Server.CurrentTime;
+        if (now - _lastWarmupStart < 30f)
+            return;
+
+        ApplyEndless();
+        logger.LogWarning(
+            "Sonsuz warmup isteniyor ama motor warmup'ta degil; komutlar yeniden yazildi.");
+    }
+
+    /// <summary>
+    /// Warmup'i yeniden baslatir -- yarim dakikada birden sik olmamak uzere.
+    ///
+    /// mp_warmup_start SAYACIN BITIS ANINI SIFIRLAMANIN TEK YOLU, ama ayni
+    /// zamanda round'u yeniden baslatiyor: herkes dogus noktasina cekiliyor.
+    /// Oyuncu sayisi esigin etrafinda gidip geldiginde bu gecis tekrar tekrar
+    /// yasaniyor ve sunucu oynanamaz hale geliyor. Araligi zorunlu kilmak,
+    /// bes dakikanin bir kismini kaybetmek pahasina bunu onluyor.
+    /// </summary>
+    private void StartWarmup()
+    {
+        float now = Server.CurrentTime;
+
+        if (_lastWarmupStart > 0 && now - _lastWarmupStart < 30f)
+            return;
+
+        _lastWarmupStart = now;
+        Server.ExecuteCommand("mp_warmup_start");
+    }
+
     private void ApplyEndless()
     {
         // Bir saat. Sayac isliyor -- dondurulmus degil -- ama bu surenin
@@ -197,20 +279,18 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
         // Dolarsa da zarari yok, mac baslar ve tek oyuncu kalmissa bir
         // sonraki degerlendirmede yeniden sonsuz warmup'a donulur.
         Server.ExecuteCommand($"mp_warmuptime {EndlessSeconds}");
-        Server.ExecuteCommand("mp_warmup_start");
+        StartWarmup();
     }
 
     private void EnterCountdown()
     {
         _mode = WarmupMode.Countdown;
+        ClearSettle();
 
         int seconds = Math.Max(10, options.CountdownSeconds);
 
-        // Sayacin durdurulmus olma ihtimaline karsi ONCE serbest birakiliyor:
-        // mp_warmup_start durdurulmus bir sayacin uzerine calisirsa bitis ani
-        // yine dondurulmus kaliyor ve warmup hicbir zaman bitmiyor.
         Server.ExecuteCommand($"mp_warmuptime {seconds}");
-        Server.ExecuteCommand("mp_warmup_start");
+        StartWarmup();
 
         chat.Broadcast("warmup.countdown", seconds / 60);
         logger.LogInformation("{0} saniyelik warmup basladi.", seconds);

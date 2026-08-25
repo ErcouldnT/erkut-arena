@@ -148,6 +148,17 @@ public sealed class WarmupOptions
     /// </summary>
     [JsonPropertyName("countdown-seconds")]
     public int CountdownSeconds { get; set; } = 300;
+
+    /// <summary>
+    /// Warmup durumu degismeden once oyuncu sayisinin kac saniye sabit
+    /// kalmasi gerektigi.
+    ///
+    /// Sifir yapmak, sayimdaki anlik dalgalanmalarin warmup'i yeniden
+    /// baslatmasina yol aciyor -- ve her yeniden baslatma butun oyunculari
+    /// dogus noktasina cekiyor.
+    /// </summary>
+    [JsonPropertyName("switch-delay-seconds")]
+    public int SwitchDelaySeconds { get; set; } = 10;
 }
 
 public sealed class RoundOptions
