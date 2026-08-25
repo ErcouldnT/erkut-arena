@@ -73,13 +73,46 @@ Her round sonunda:
 
 1. Her arenanın sonucu belirlenir. Ölçüt **hayatta kalmak**, kill sayısı değil.
 2. Kazananlar ve kaybedenler, arena sırası korunarak iki listeye ayrılır.
-3. İki liste iç içe geçirilir: kazanan, kaybeden, kazanan, kaybeden…
+3. İki liste merdiven düzenine göre dizilir (aşağıda).
 4. Bekleyenler (yeni gelenler, AFK'dan dönenler) kuyruğun sonuna eklenir.
 5. AFK oyuncular sıralamadan çıkarılıp kuyruğa alınır ve izleyiciye taşınır.
+6. Sıralama ikişer ikişer arenalara dağıtılır: 0–1 → 1. arena, 2–3 → 2. arena…
 
-İç içe geçirme merdiveni oluşturur: N. arenanın kazananı, N-1. arenanın
-kaybedeniyle eşleşir. Kazandın, bir basamak yukarı. Kaybettin, bir basamak
-aşağı.
+**Kural:** N. arenanın kazananı bir üst arenaya çıkar, kaybedeni bir alt arenaya
+iner. Bir sonraki roundda:
+
+```
+1. arena = 1.'nin kazananı  +  2.'nin kazananı
+2. arena = 1.'nin kaybedeni +  3.'nün kazananı
+3. arena = 2.'nin kaybedeni +  4.'ün kazananı
+N. arena = (N-1).'in kaybedeni + (N+1).'in kazananı
+```
+
+Dizilişte karşılığı `K1, K2, Y1, K3, Y2, K4, Y3…` — ilk kazanan yerinde kalır
+(daha yukarısı yok), sonrası kazanan/kaybeden diye kayarak gider.
+
+> Bu diziliş `K1, Y1, K2, Y2…` olsaydı merdiven değil **yerinde sayma** olurdu:
+> ikişer ikişer dağıtıldığında 1. arena yine "1.'nin kazananı + 1.'nin
+> kaybedeni" olur, yani aynı iki oyuncu her round yeniden eşleşir ve kazanmak
+> hiçbir şey değiştirmez. Tek satırlık bir kaydırma farkı modun tamamını sabit
+> eşleşmelere çevirir.
+
+Merdivenin sağlığı ölçülebilir: tam ters sırayla başlatılan 9 kişilik bir
+simülasyonda (güçlü olan daima kazanır) sıralama **6. roundda** güç sırasına
+oturuyor.
+
+### Tek kalan oyuncu
+
+Oyuncu sayısı tekse biri mutlaka rakipsiz kalır — ve o kişi daima sıralamanın
+sonundaki oyuncudur. Rakipsizlik galibiyet sayılmadığı için (`count-walkover-as-win`)
+o oyuncu kaybedenlere yazılır, yani bir sonraki roundda yine en sonda olur ve
+yine rakipsiz kalır. Kendini besleyen bir döngü: dokuz kişilik bir sunucuda aynı
+oyuncu hiç oynayamaz.
+
+Bu yüzden rakipsiz kalan oyuncu bir sonraki sıralamada bir basamak yukarı alınıp
+yerini üstündekiyle değiştirir. Bir basamak, çünkü bu bir ödül değil — sadece
+sıranın dönmesi. Rakipsiz koltuk her round el değiştirir ve kimse iki round üst
+üste boş oturmaz.
 
 **Dört sonuç türü var:**
 

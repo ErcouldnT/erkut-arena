@@ -794,6 +794,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         RestoreSavedPlacements(ranking);
         BenchAfk(ranking);
 
+        // Rakipsiz koltugunu dondurmek en sona birakiliyor: yukaridaki iki
+        // adim siralamanin uzunlugunu degistirebiliyor ve kimin sonda
+        // kalacagi ancak burada kesinlesiyor.
+        ArenaLadder.RotateLoneSlot(ranking, p => p.HadNoOpponent);
+
         foreach (var arena in _arenas)
             arena.Clear();
 
@@ -1016,6 +1021,12 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
                 : RoundCatalog.Pick(a?.EnabledRounds, b?.EnabledRounds, _random);
 
             arena.Assign(a, b, roundType);
+
+            // Rakipsiz kalani isaretle: bir sonraki roundda sira ona
+            // gelmeli, yoksa siralamanin dibindeki oyuncu hicbir zaman
+            // oynayamiyor.
+            if (a is not null) a.HadNoOpponent = b is null;
+            if (b is not null) b.HadNoOpponent = false;
 
             _seating.Seat(arena);
 

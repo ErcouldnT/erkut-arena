@@ -58,6 +58,16 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
     public bool TeamChangeByPlugin { get; set; }
 
     /// <summary>
+    /// Gecen roundda rakipsiz mi kaldi.
+    ///
+    /// Tek sayida oyuncu varsa biri mutlaka rakipsiz kalir ve o kisi daima
+    /// siralamanin sonundaki oyuncudur -- rakipsizlik galibiyet sayilmadigi
+    /// icin de bir sonraki roundda yine sonda olur. Bu bayrak, o koltugun her
+    /// round el degistirmesini saglayan tek bilgi.
+    /// </summary>
+    public bool HadNoOpponent { get; set; }
+
+    /// <summary>
     /// Bu round icin secilmis silah.
     ///
     /// Round basinda BIR KEZ secilip burada tutuluyor. Onceki surumde secim
