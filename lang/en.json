@@ -6,6 +6,8 @@
   "arena.promoted": "{lime}Moving up to arena {0}.",
   "arena.demoted": "{lightred}Dropping to arena {0}.",
   "queue.position": "{silver}You are number {lime}{0}{silver} in the queue.",
+  "queue.playing": "{silver}You are playing in arena {lime}{0}{silver}.",
+  "queue.afk": "{silver}You are AFK — type {gold}!afk{silver} to join the queue.",
   "queue.not_queued": "{silver}You are not in the queue.",
   "queue.joined": "{silver}Added to the queue at position {lime}{0}{silver}.",
   "afk.enabled": "{silver}You are now AFK. Type {gold}!{0}{silver} to come back.",

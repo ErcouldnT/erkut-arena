@@ -228,7 +228,18 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         if (pawn is null)
             return;
 
+        // Oyuncunun hangi tarafta oldugu KESIN olarak bilinmeli.
+        //
+        // Yalnizca "A tarafi mi" diye sormak, arenada hic olmayan bir oyuncuyu
+        // da B tarafina gonderiyor. Bu cagrilarin cogu bir kare erteleniyor ve
+        // arada arena.Clear() calisirsa iki taraf da null oluyor: iki oyuncu
+        // birden "A degil" sayilip AYNI NOKTAYA isinlaniyor, birbirlerinin
+        // icinde sikisiyorlar.
         bool isSideA = ReferenceEquals(arena.SideA, player);
+        bool isSideB = ReferenceEquals(arena.SideB, player);
+
+        if (!isSideA && !isSideB)
+            return;
 
         var pos = isSideA ? arena.Spawns.SideA : arena.Spawns.SideB;
         var ang = isSideA ? arena.Spawns.AngleA : arena.Spawns.AngleB;
@@ -239,6 +250,15 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         // Sagligi geri ver: onceki roundda hasar almis oyuncu yeni round'a
         // eksik canla basliyordu.
         pawn.Health = 100;
+
+        // Dokunulmazligi ELLE de temizle.
+        //
+        // mp_respawn_immunitytime 0 yeni doguslarda korumayi vermiyor, ama
+        // bayrak zaten set edilmis bir pawn uzerinde duruyor olabilir --
+        // oyuncuyu biz doguruyoruz ve isinliyoruz, yani motorun kendi
+        // temizleme anini kaciriyoruz. Convar'a guvenip birakmak, kavganin
+        // ilk saniyelerinde vuruslarin islememesi demek.
+        pawn.GunGameImmunity = false;
 
         GiveLoadout(player, arena.RoundType);
     }

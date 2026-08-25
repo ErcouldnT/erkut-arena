@@ -151,7 +151,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         new ArenaCommands(
             this, Config.Commands, _chat, _players, _database, Config.Stats,
-            QueuePositionOf, menus, _afk)
+            QueuePositionOf, p => FindArenaOf(p)?.DisplayNumber, menus, _afk)
             .Register();
 
         new QuickGunCommands(this, Config.Commands, _chat, _players, SavePreferences)
@@ -350,6 +350,15 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         // duruyor ve eklentiyi durdurmak onu geri almiyor. Acilista bir kez
         // sifirlamak, o mirasi temizliyor.
         Server.ExecuteCommand("mp_warmup_pausetimer 0");
+
+        // Dogus dokunulmazligi kapali.
+        //
+        // CS2 dogan oyuncuya birkac saniyelik hasar korumasi veriyor ve bu
+        // warmup'ta her dogusta yeniden basliyor. 1v1'de kavganin ilk
+        // saniyeleri her seyi belirledigi icin, vurusun islememesi roundu
+        // dogrudan bozuyor -- ve karsi taraf da ayni korumaya sahip oldugu
+        // icin ikisi de birbirine zarar veremeden bakisiyor.
+        Server.ExecuteCommand("mp_respawn_immunitytime 0");
 
         // Round temposu: 1v1'de bir round saniyeler suruyor, dakikalar degil.
         // Uzun roundtime, kazanan belli olduktan sonra bos bekleme demek.
@@ -670,11 +679,21 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             Task.Run(async () => await _database.SavePlacementAsync(id, map, placement));
         }
 
+        // KAVGAYI BIRAKMAK KAYBETMEKTIR -- ve kayit silinmeden once
+        // isaretlenmeli, cunku FindArenaOf gecerli bir kayit istiyor.
+        //
+        // Bu satir olmadan ayrilan oyuncu arenada hayalet olarak kaliyordu:
+        // arena "ne dovusuyor ne sonuclandi" durumuna dusuyor, nabiz yeni tur
+        // kurmak icin bir sebep gormuyor ve kalan oyuncu rakipsiz bir arenada
+        // bekliyordu. Motorun round bitirme cagrisi da calismadigi icin onu
+        // oradan cikaracak hicbir sey yoktu.
+        //
+        // Rakibin galip sayilmasi !afk ile ayni davranis: masadan kalkan
+        // kaybeder.
+        FindArenaOf(player)?.MarkDeath(player);
+
         _players.Remove(controller);
 
-        // Ayrilan oyuncu bir arenada olabilir: rakibi artik rakipsiz ve o
-        // arena hicbir zaman sonuc uretmez. Round'un kilitlenmemesi icin
-        // bitis kosulunu hemen yeniden degerlendiriyoruz.
         Server.NextFrame(() =>
         {
             ReviewWarmup();

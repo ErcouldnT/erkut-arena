@@ -25,6 +25,7 @@ public sealed class ArenaCommands(
     ArenaDatabase? database,
     StatsOptions statsOptions,
     Func<ArenaPlayer, int?> queuePositionOf,
+    Func<ArenaPlayer, int?> arenaNumberOf,
     PreferencesMenu menus,
     AfkService afk)
 {
@@ -65,12 +66,22 @@ public sealed class ArenaCommands(
         var player = Require(controller);
         if (player is null) return;
 
-        int? position = queuePositionOf(player);
+        // Once arena, sonra kuyruk. Ters sirada bakmak oynayan oyuncuya
+        // "sirada degilsin" diyip susuyordu: teknik olarak dogru ama soruyu
+        // soran kisi nerede oldugunu ogrenmek istiyor.
+        if (arenaNumberOf(player) is { } arena)
+        {
+            chat.Send(controller, "queue.playing", arena);
+            return;
+        }
 
-        if (position is { } pos)
+        if (queuePositionOf(player) is { } pos)
+        {
             chat.Send(controller, "queue.position", pos + 1);
-        else
-            chat.Send(controller, "queue.not_queued");
+            return;
+        }
+
+        chat.Send(controller, player.IsAfk ? "queue.afk" : "queue.not_queued");
     }
 
     private void OnAfk(CCSPlayerController? controller, CommandInfo info)

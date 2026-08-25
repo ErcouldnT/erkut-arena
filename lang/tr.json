@@ -6,6 +6,8 @@
   "arena.promoted": "{lime}Arena {0}'e yükseldin.",
   "arena.demoted": "{lightred}Arena {0}'e düştün.",
   "queue.position": "{silver}Sırada {lime}{0}{silver}. kişisin.",
+  "queue.playing": "{silver}Şu an {lime}{0}{silver}. arenada oynuyorsun.",
+  "queue.afk": "{silver}AFK'sın — sıraya girmek için {gold}!afk{silver} yaz.",
   "queue.not_queued": "{silver}Sırada değilsin.",
   "queue.joined": "{silver}Sıraya alındın, {lime}{0}{silver}. sıradasın.",
   "afk.enabled": "{silver}Artık AFK'sın. Dönmek için {gold}!{0}{silver} yaz.",
