@@ -31,6 +31,56 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
     }
 
     /// <summary>
+    /// Oturtmayi tekrarlar: takim, skor tablosu ve gerekiyorsa dogus.
+    ///
+    /// WARMUP ICIN VAR ve orada oturtmanin bir kez yapilmasi yetmiyor. Atama
+    /// aninda daha yukleme ekraninda olan bir oyuncuya takim vermek sessizce
+    /// etkisiz kaliyor: oyuncu yuklemeyi bitirdiginde takim secme ekraninda
+    /// kaliyor, hicbir zaman dogmuyor ve hicbir zaman dovusmuyor. Gercek
+    /// roundlarda bu kendiliginden duzeliyor -- bir sonraki round basi herkesi
+    /// yeniden oturtuyor. Warmup'ta ise round basi diye bir an yok ve yeni tur
+    /// ancak biri oldugunde kuruluyor, yani kimse dovusmezse hicbir sey
+    /// degismiyor. Iki oyuncu bes dakika boyunca oylece bekliyordu.
+    ///
+    /// SILAH SECIMI TEKRARLANMIYOR. Bu metot nabizda calisiyor; secimi burada
+    /// yapmak, iki saniyede bir yeni zar atmak demek olurdu -- tam olarak
+    /// duzeltilen hatanin geri gelmesi.
+    /// </summary>
+    public void Refresh(Arena arena)
+    {
+        Refresh(arena, arena.SideA, CsTeam.Terrorist);
+        Refresh(arena, arena.SideB, CsTeam.CounterTerrorist);
+    }
+
+    private void Refresh(Arena arena, ArenaPlayer? player, CsTeam team)
+    {
+        if (player is null || !player.IsValid || player.IsAfk)
+            return;
+
+        AssignTeam(player, team);
+        UpdateScoreboard(player, arena);
+
+        // Takim atamasi henuz tutmadiysa dogurmaya calismanin anlami yok;
+        // bir sonraki nabizda tekrar denenecek.
+        if (player.Controller.Team <= CsTeam.Spectator)
+            return;
+
+        // Pawn yoksa oyuncu daha hic dogmamis demektir ve Respawn'in
+        // tutunacagi bir sey yok. Yine bir sonraki nabiz.
+        if (player.Controller.PlayerPawn.Value is null)
+            return;
+
+        // CANLI OYUNCUYA DOKUNULMUYOR.
+        //
+        // Burada isinlamak, warmup'ta kavganin ortasindaki oyuncuyu iki
+        // saniyede bir dogus noktasina geri cekerdi. Canli oyuncunun yerine
+        // oturtulmasi zaten dogus olayinda yapiliyor; bu metodun kapatmasi
+        // gereken bosluk, oyuncunun hic dogmamis olmasi.
+        if (!player.Controller.PawnIsAlive)
+            player.Controller.Respawn();
+    }
+
+    /// <summary>
     /// Bu roundun silahlarini secer -- round basina BIR KEZ.
     ///
     /// Secim techizat verilirken degil burada yapiliyor. Techizat bir round

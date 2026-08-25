@@ -448,7 +448,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _waiting.Enqueue(player);
     }
 
-    private void ReviewWarmup() => _warmup.Evaluate(ActivePlayerCount, InWarmup);
+    private void ReviewWarmup() => _warmup.Evaluate(ActivePlayerCount, GameRules);
 
     /// <summary>
     /// Yeni gelene modu ve komutlari anlatir.
@@ -1029,6 +1029,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             });
         }
 
+        LogAssignments();
+
         // Arenaya sigmayanlar bekleme sirasina. Ayrica izleyiciye aliniyorlar:
         // aksi halde haritada canli duruyorlar ve baskalarinin arenasina girip
         // rounda mudahale edebiliyorlar.
@@ -1041,6 +1043,26 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         foreach (var afk in _waiting.Where(p => p.IsAfk))
             Benchme(afk);
+    }
+
+    /// <summary>
+    /// Kimin hangi arenada oldugunu log'a yazar.
+    ///
+    /// Oyun ici duyuru oyuncunun sohbetine gidiyor ve sunucu logunda izi
+    /// kalmiyor; bir sikayet geldiginde "gercekten ayni arenaya mi atanmislar"
+    /// sorusunu cevaplayacak hicbir kayit yoktu. Tek satir, bos arenalari
+    /// atlayarak.
+    /// </summary>
+    private void LogAssignments()
+    {
+        var busy = _arenas.Where(a => a.HasPlayers).ToList();
+        if (busy.Count == 0)
+            return;
+
+        string summary = string.Join(" | ", busy.Select(a =>
+            $"{a.DisplayNumber}: {a.SideA?.Name ?? "-"} vs {a.SideB?.Name ?? "-"}"));
+
+        Logger.LogInformation("Atama -- {0}", summary);
     }
 
     [GameEventHandler(HookMode.Post)]
@@ -1228,10 +1250,10 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         // takilir.
         SyncPlayers(retryProfiles: false);
 
-        bool inWarmup = InWarmup;
-        _warmup.Evaluate(ActivePlayerCount, inWarmup);
+        var gameRules = GameRules;
+        _warmup.Evaluate(ActivePlayerCount, gameRules);
 
-        if (!inWarmup || !EnsureArenas())
+        if (gameRules?.WarmupPeriod != true || !EnsureArenas())
             return;
 
         // Warmup'ta round_prestart tekrarlamiyor: motor warmup'i tek bir uzun
@@ -1240,7 +1262,24 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         // warmup'ta yapilan tek atama sonsuza kadar duruyor ve ilk kavga
         // bittikten sonra kimse yeni rakip bulamiyor.
         if (WarmupNeedsNewRound())
+        {
             AdvanceRound();
+            return;
+        }
+
+        // Yeni tur gerekmiyorsa mevcut atamalar tazeleniyor.
+        //
+        // Bir kez oturtmak warmup'ta yetmiyor: atama aninda hala yukleme
+        // ekraninda olan oyuncuya takim vermek sessizce etkisiz kaliyor ve o
+        // oyuncu takim secme ekraninda takilip hicbir zaman dogmuyor. Gercek
+        // roundlarda bunu round basi duzeltiyor; warmup'ta ise yeni tur ancak
+        // biri oldugunde kuruluyor, yani kimse dovusmezse hicbir sey
+        // degismiyor -- ve kimse dogmadigi icin kimse dovusemiyor.
+        foreach (var arena in _arenas)
+        {
+            if (arena.HasPlayers)
+                _seating.Refresh(arena);
+        }
     }
 
     /// <summary>

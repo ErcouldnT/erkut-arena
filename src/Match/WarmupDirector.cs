@@ -1,4 +1,5 @@
 using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
 using ErkutArena.Config;
 using ErkutArena.Localization;
 using Microsoft.Extensions.Logging;
@@ -50,20 +51,31 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
 {
     private WarmupMode _mode = WarmupMode.Unknown;
 
+    /// <summary>Warmup'i zorla bitirme komutunun en son yazildigi an.</summary>
+    private float _lastForcedEnd;
+
     public WarmupMode Mode => _mode;
 
     /// <summary>Mac gercekten oynaniyor mu (warmup degil).</summary>
     public bool IsLive => _mode == WarmupMode.Live;
 
-    public void OnMapStart() => _mode = WarmupMode.Unknown;
+    public void OnMapStart()
+    {
+        _mode = WarmupMode.Unknown;
+        _lastForcedEnd = 0;
+    }
 
     /// <summary>
     /// Durumu gozden gecirir.
     /// </summary>
     /// <param name="activePlayers">AFK olmayan, gecerli gercek oyuncu sayisi.</param>
-    /// <param name="inWarmup">Motorun su anki warmup durumu.</param>
-    public void Evaluate(int activePlayers, bool inWarmup)
+    /// <param name="gameRules">Motorun oyun kurallari nesnesi.</param>
+    public void Evaluate(int activePlayers, CCSGameRules? gameRules)
     {
+        if (gameRules is null)
+            return;
+
+        bool inWarmup = gameRules.WarmupPeriod;
         int needed = Math.Max(2, options.MinimumPlayers);
 
         if (activePlayers < needed)
@@ -113,7 +125,10 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
                 {
                     _mode = WarmupMode.Live;
                     logger.LogInformation("Warmup bitti, mac basladi.");
+                    break;
                 }
+
+                ForceEndIfOverdue(gameRules);
                 break;
 
             case WarmupMode.Live:
@@ -124,6 +139,39 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
                     EnterCountdown();
                 break;
         }
+    }
+
+    /// <summary>
+    /// Suresi dolmus warmup'i zorla bitirir.
+    ///
+    /// CS2 sayac dolduğu halde warmup'tan cikmayabiliyor. Canli sunucuda tam
+    /// olarak bu yasandi: bes dakikalik sayac 12:16'da baslatildi, 12:21'de
+    /// dolmasi gerekiyordu ve mac hic baslamadi -- oyuncular isinmada takildi
+    /// kaldi. Sebebi buyuk ihtimalle sayacin daha once dondurulmus olmasi;
+    /// mp_warmup_pausetimer 0 yazmak bitis anini her zaman geri getirmiyor.
+    ///
+    /// Motorun kendi bitis kosuluna guvenmek yerine bitis anini kendimiz
+    /// okuyup gectiyse komutu yaziyoruz.
+    ///
+    /// Komut aralikli yaziliyor: bitis bir sonraki dunya guncellemesinde
+    /// isleniyor ve o ana kadar nabiz birkac kez daha donebilir. Her donuste
+    /// yeniden yazmak, motorun bitis islemini bastan baslatmasina yol acar.
+    /// </summary>
+    private void ForceEndIfOverdue(CCSGameRules gameRules)
+    {
+        float now = Server.CurrentTime;
+        float end = gameRules.WarmupPeriodEnd;
+
+        if (end <= 0 || end > now)
+            return;
+
+        if (now - _lastForcedEnd < 5f)
+            return;
+
+        _lastForcedEnd = now;
+
+        Server.ExecuteCommand("mp_warmup_end");
+        logger.LogInformation("Warmup suresi doldu ({0:F0}s gecti); zorla bitiriliyor.", now - end);
     }
 
     private void ApplyEndless()
@@ -141,9 +189,12 @@ public sealed class WarmupDirector(WarmupOptions options, Chat chat, ILogger log
 
         int seconds = Math.Max(10, options.CountdownSeconds);
 
+        // Sayacin durdurulmus olma ihtimaline karsi ONCE serbest birakiliyor:
+        // mp_warmup_start durdurulmus bir sayacin uzerine calisirsa bitis ani
+        // yine dondurulmus kaliyor ve warmup hicbir zaman bitmiyor.
+        Server.ExecuteCommand("mp_warmup_pausetimer 0");
         Server.ExecuteCommand($"mp_warmuptime {seconds}");
         Server.ExecuteCommand("mp_warmup_start");
-        Server.ExecuteCommand("mp_warmup_pausetimer 0");
 
         chat.Broadcast("warmup.countdown", seconds / 60);
         logger.LogInformation("{0} saniyelik warmup basladi.", seconds);
