@@ -27,6 +27,9 @@ public sealed class ArenaConfig : BasePluginConfig
     [JsonPropertyName("scoring")]
     public ScoringOptions Scoring { get; set; } = new();
 
+    [JsonPropertyName("names")]
+    public NameOptions Names { get; set; } = new();
+
     [JsonPropertyName("match")]
     public MatchOptions Match { get; set; } = new();
 
@@ -211,6 +214,19 @@ public sealed class RoundOptions
         ["scout_noscope"] = 3,
         ["zeus"] = 1,
     };
+}
+
+public sealed class NameOptions
+{
+    /// <summary>
+    /// Steam Web API anahtari. Bos ise Steam sorgusu kapali.
+    ///
+    /// Yalnizca ham adin son care olarak sorulmasi icin kullaniliyor; eklenti
+    /// anahtarsiz da calisiyor. Anahtar https://steamcommunity.com/dev/apikey
+    /// adresinden alinabiliyor.
+    /// </summary>
+    [JsonPropertyName("steam-api-key")]
+    public string SteamApiKey { get; set; } = "";
 }
 
 public sealed class ScoringOptions

@@ -18,7 +18,8 @@ public sealed record PlayerProfile(
     int? SavedPlacement,
     string? SavedMap,
     DateTime? SavedAt,
-    int? Points);
+    int? Points,
+    string? Name);
 
 /// <summary>
 /// MariaDB erisimi.
@@ -140,11 +141,13 @@ public sealed class ArenaDatabase(DatabaseOptions options, ILogger logger)
                         l.placement      AS SavedPlacement,
                         l.map            AS SavedMap,
                         l.saved_at       AS SavedAt,
-                        s.points         AS Points
+                        s.points         AS Points,
+                        pl.name          AS Name
                 FROM    (SELECT @sid AS steamid64) base
                 LEFT JOIN {T("preferences")} p ON p.steamid64 = base.steamid64
                 LEFT JOIN {T("ladder")}      l ON l.steamid64 = base.steamid64 AND l.map = @map
                 LEFT JOIN {T("stats")}       s ON s.steamid64 = base.steamid64
+                LEFT JOIN {T("players")}    pl ON pl.steamid64 = base.steamid64
                 """, new { sid = steamId, map });
         }
         catch (Exception ex)

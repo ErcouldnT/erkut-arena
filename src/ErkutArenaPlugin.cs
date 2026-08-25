@@ -53,6 +53,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private readonly NoScopeGuard _noScope = new();
     private readonly RoundConvars _roundConvars = new();
     private NameTags _names = null!;
+    private readonly OriginalNames _originalNames = new();
+    private SteamNames _steamNames = null!;
 
     /// <summary>Siralama pozisyonlarinin en son tazelendigi an.</summary>
     private float _positionsRefreshed;
@@ -153,6 +155,10 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         };
 
         _names = new NameTags(_chat);
+        _steamNames = new SteamNames(Config.Names.SteamApiKey, Logger);
+
+        if (_steamNames.IsEnabled)
+            Logger.LogInformation("Steam ad sorgusu acik (ham ad icin son care).");
         _teams = new TeamChanges(_players, _afk);
         _seating = new ArenaSeating(this, _chat);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
@@ -225,6 +231,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _waiting.Clear();
         _players.Clear();
         _noScope.Clear();
+        _originalNames.Clear();
         _roundConvars.OnMapStart();
         _bots.OnMapStart();
         _match.OnMapStart();
@@ -457,6 +464,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (controller is null || !controller.IsValid)
             return;
 
+        // HAM ADI ONCE KAYDET, sonra kaydi olustur. Bu, eklentinin adi
+        // degistirmeden once gordugu tek an; buradan sonra motordaki ad
+        // rutbeyi tasiyor ve geri cikarmak tahmine kalir.
+        _originalNames.Capture(slot, controller.PlayerName);
+
         Register(controller);
     }
 
@@ -522,6 +534,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             return;
 
         var player = _players.Add(controller);
+
+        // Kayit yenilenmis olabilir (bkz. SyncPlayers); ham ad oturum
+        // kaydindan geliyor, motordaki suslu addan degil.
+        player.BaseName = _originalNames.Get(controller.Slot) ?? NameTags.Strip(controller.PlayerName);
+
         _waiting.Enqueue(player);
 
         ApplyGeoLocation(player);
@@ -546,6 +563,45 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             return;
 
         _waiting.Enqueue(player);
+    }
+
+    /// <summary>
+    /// Ham ad hala guvenilir bir kaynaktan gelmedi mi.
+    ///
+    /// Olcut, adin motordaki suslu addan TAHMIN EDILMIS olmasi: oturum kaydi
+    /// ya da veritabani doldurduysa ad kesin, doldurmadiysa elimizde yalnizca
+    /// metinden cikarilmis bir tahmin var.
+    /// </summary>
+    private bool NeedsBaseName(ArenaPlayer player) =>
+        _originalNames.Get(player.Controller.Slot) is null;
+
+    private void BeginSteamNameLookup(ArenaPlayer player)
+    {
+        if (!_steamNames.IsEnabled || player.SteamId is not { } steamId)
+            return;
+
+        ulong id = steamId.SteamId64;
+        int slot = player.Controller.Slot;
+
+        _ = Task.Run(async () =>
+        {
+            string? name = await _steamNames.LookupAsync(id);
+            if (name is null)
+                return;
+
+            Server.NextFrame(() =>
+            {
+                if (!player.IsValid)
+                    return;
+
+                // Oturum kaydina da yaziliyor: ayni oyuncunun kaydi tekrar
+                // yenilenirse Steam'e bir daha sormaya gerek kalmasin.
+                _originalNames.Capture(slot, name);
+
+                player.BaseName = name;
+                _names.Apply(player);
+            });
+        });
     }
 
     private void ReviewWarmup()
@@ -677,6 +733,16 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (profile.Points is { } points)
             player.Points = Math.Max(player.Points, points);
 
+        // Ham adin ikinci katmani: veritabanindaki kayit. Oturum kaydi bossa
+        // -- eklenti suslenmis adlarin uzerine yeniden yuklenmisse boyle olur --
+        // buradan geliyor ve tahmine gerek kalmiyor.
+        if (NeedsBaseName(player) && !string.IsNullOrWhiteSpace(profile.Name))
+            player.BaseName = profile.Name;
+
+        // Ucuncu katman: Steam. Ilk ikisi de bossa kesin cevabi orasi veriyor.
+        if (NeedsBaseName(player))
+            BeginSteamNameLookup(player);
+
         _names.Apply(player);
 
         if (!string.IsNullOrWhiteSpace(profile.EnabledRounds))
@@ -755,6 +821,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         FindArenaOf(player)?.MarkDeath(player);
 
         _players.Remove(controller);
+        _originalNames.Forget(controller.Slot);
 
         Server.NextFrame(() =>
         {
