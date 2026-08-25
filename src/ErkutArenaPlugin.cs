@@ -62,6 +62,30 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     /// </summary>
     private bool _roundEnding;
 
+    /// <summary>
+    /// Motorun round bitirme cagrisi bu kurulumda calisiyor mu.
+    ///
+    /// CCSGameRules.TerminateRound sanal bir fonksiyon cagrisi ve
+    /// CounterStrikeSharp'in imza tablosuna bagli. Imza guncel CS2 yapisiyla
+    /// uyusmazsa "Invalid function pointer" atiyor -- canli sunucuda tam
+    /// olarak bu oldu ve sonucu roundun ancak mp_roundtime dolunca bitmesiydi:
+    /// olen oyuncu doksan saniye olu bekliyordu.
+    ///
+    /// Ilk basarisizliktan sonra bir daha denenmiyor. Her olumde ayni
+    /// istisnayi atmak log'u doldurup gercek hatalari gizliyor, ve cagri
+    /// zaten bir daha calismayacak.
+    /// </summary>
+    private bool _canTerminateRound = true;
+
+    /// <summary>
+    /// Son tur cevirmenin ani.
+    ///
+    /// Iki kaynak birden tetikleyebiliyor -- nabiz ve round basi olayi -- ve
+    /// warmup gecislerinde ikisi ayni saniyeye dusuyor. Guard olmadan herkes
+    /// iki kez yerlestiriliyor ve silahi iki kez seciliyor.
+    /// </summary>
+    private float _lastAdvance;
+
     /// <summary>Arena bulunamadi uyarisinin basildigi harita; tekrari onluyor.</summary>
     private string _arenaWarningMap = "";
 
@@ -804,6 +828,12 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     /// </summary>
     private void AdvanceRound()
     {
+        float now = Server.CurrentTime;
+        if (_lastAdvance > 0 && now - _lastAdvance < 0.5f)
+            return;
+
+        _lastAdvance = now;
+
         SyncPlayers();
 
         bool warmup = InWarmup;
@@ -1207,7 +1237,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         // Warmup'in kendi dongusu var: orada round bitirmek yerine arenalar
         // nabizdan yeniden kuruluyor. Motorun warmup round'unu bitirmek,
         // warmup'i erken sonlandirip maci baslatirdi.
-        if (_roundEnding || InWarmup)
+        if (_roundEnding || !_canTerminateRound || InWarmup)
             return;
 
         if (!_arenas.Any(a => a.HasPlayers) || _arenas.Any(a => a.IsFighting))
@@ -1240,10 +1270,15 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             }
             catch (Exception ex)
             {
-                // Bayragi geri aliyoruz: bitirme basarisiz olduysa bir sonraki
-                // olumde tekrar denenmeli, yoksa round gercekten kilitlenir.
                 _roundEnding = false;
-                Logger.LogError("Round bitirilemedi: {0}", ex.Message);
+
+                // Imza uyusmuyor: bir daha denemenin anlami yok. Turleri
+                // nabiz cevirecek; mod calismaya devam eder, yalnizca motorun
+                // kendi round sayaci ilerlemez.
+                _canTerminateRound = false;
+                Logger.LogWarning(
+                    "Motorun round bitirme cagrisi kullanilamiyor ({0}). " +
+                    "Turleri bundan sonra eklenti cevirecek.", ex.Message);
             }
         });
     }
@@ -1290,15 +1325,27 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (Config.Warmup.Enabled)
             _warmup.Evaluate(ActivePlayerCount, gameRules);
 
-        if (gameRules?.WarmupPeriod != true || !EnsureArenas())
+        if (!EnsureArenas())
             return;
+
+        if (gameRules?.WarmupPeriod != true)
+        {
+            // CANLI ROUND. Normalde turu motorun round bitisi ceviriyor. O
+            // cagri kullanilamiyorsa turleri burada ceviriyoruz -- aksi halde
+            // kavgasi biten herkes round suresi dolana kadar bekliyor ve olen
+            // oyuncu doksan saniye olu kaliyor.
+            if (!_canTerminateRound && NeedsNewRound())
+                AdvanceRound();
+
+            return;
+        }
 
         // Warmup'ta round_prestart tekrarlamiyor: motor warmup'i tek bir uzun
         // round olarak isletiyor ve oyunculari kendiliginden yeniden
         // doguruyor. Yeni turlari bu yuzden biz suruyoruz -- aksi halde
         // warmup'ta yapilan tek atama sonsuza kadar duruyor ve ilk kavga
         // bittikten sonra kimse yeni rakip bulamiyor.
-        if (WarmupNeedsNewRound())
+        if (NeedsNewRound())
         {
             AdvanceRound();
             return;
@@ -1320,9 +1367,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     }
 
     /// <summary>
-    /// Warmup'ta yeni bir tur kurulmali mi.
+    /// Yeni bir tur kurulmali mi -- hem warmup hem canli round icin.
     /// </summary>
-    private bool WarmupNeedsNewRound()
+    private bool NeedsNewRound()
     {
         var active = _arenas.Where(a => a.HasPlayers).ToList();
 

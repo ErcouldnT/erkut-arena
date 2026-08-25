@@ -123,6 +123,19 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         if (player.Controller.PawnIsAlive)
             Server.NextFrame(() => PlaceAndEquip(player, arena));
 
+        // RAKIPSIZ OYUNCU DOGURULMUYOR.
+        //
+        // Tek sayida oyuncu varsa biri arenada yalniz kalir. Onu dogurmak
+        // haritada tek basina kosan, kimseyle karsilasmayan bir oyuncu
+        // uretiyor; izleyici kalmasi hem daha anlamli hem de sirasinin
+        // geldigini gormesini sagliyor. Rakibi olustugu anda zaten
+        // dogurulacak.
+        bool hasOpponent =
+            arena.SideA is { IsValid: true } && arena.SideB is { IsValid: true };
+
+        if (!hasOpponent)
+            return;
+
         // Olu oyuncuyu yeniden dogur. Coklu arenada round tek bir olumle
         // bitmiyor -- 16 arena ayni anda oynuyor -- yani erken olen oyuncu
         // butun arenalar bitene kadar olu bekler. Bir saniyelik gecikme,
