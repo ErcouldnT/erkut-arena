@@ -96,10 +96,16 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
             return;
 
         if (arena.SideA is not null)
+        {
             arena.SideA.RoundWeapon = ResolveChoice(arena.SideA, roundType);
+            arena.SideA.Blinded = false;
+        }
 
         if (arena.SideB is not null)
+        {
             arena.SideB.RoundWeapon = ResolveChoice(arena.SideB, roundType);
+            arena.SideB.Blinded = false;
+        }
     }
 
     private void Seat(Arena arena, ArenaPlayer? player, CsTeam team, bool isSideA)
@@ -261,6 +267,30 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         pawn.GunGameImmunity = false;
 
         GiveLoadout(player, arena.RoundType);
+        Blind(player, arena.RoundType);
+    }
+
+    /// <summary>
+    /// Kor dovus turunde oyuncuyu round basinda korlestirir.
+    ///
+    /// Bir kez uygulaniyor: techizat round basina birden fazla kez veriliyor
+    /// ve korlugu her seferinde yenilemek, oyuncuyu round boyunca kor
+    /// birakirdi -- kavga degil, ceza olurdu.
+    /// </summary>
+    private static void Blind(ArenaPlayer player, RoundType? roundType)
+    {
+        if (roundType is not { BlindSeconds: > 0f } || player.Blinded)
+            return;
+
+        var pawn = player.Controller.PlayerPawn.Value;
+        if (pawn is null)
+            return;
+
+        player.Blinded = true;
+
+        pawn.FlashDuration = roundType.BlindSeconds;
+        pawn.FlashMaxAlpha = 255f;
+        Utilities.SetStateChanged(pawn, "CCSPlayerPawnBase", "m_flFlashDuration");
     }
 
     /// <summary>
@@ -303,7 +333,7 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         // o kadar adet veriliyor -- motorun tasima siniri izin verdigi surece
         // (bkz. ammo_grenade_limit_* ayarlari).
         foreach (var extra in roundType.Items)
-            player.Controller.GiveNamedItem(extra);
+            player.Controller.GiveNamedItem(ForTeam(extra, player.Controller.Team));
 
         pawn.ArmorValue = roundType.Armor ? 100 : 0;
 
@@ -312,6 +342,24 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         if (pawn.ItemServices is not null)
             new CCSPlayer_ItemServices(pawn.ItemServices.Handle).HasHelmet = roundType.Helmet;
     }
+
+    /// <summary>Esya bir el bombasi mi.</summary>
+    public static bool IsGrenade(CsItem item) => item
+        is CsItem.HighExplosiveGrenade or CsItem.FlashbangGrenade or CsItem.Smoke
+        or CsItem.Molotov or CsItem.Incendiary or CsItem.Decoy;
+
+    /// <summary>
+    /// Esyanin oyuncunun takimindaki karsiligi.
+    ///
+    /// Yangin bombasi motorda iki ayri esya: teroristte Molotov, karsi tarafta
+    /// Incendiary. Yanlisini vermek SESSIZCE basarisiz oluyor -- oyuncu
+    /// molotof roundunda elinde hicbir sey olmadan doguyor ve sebebi
+    /// gorunmuyor. Katalog tek bir esya yazip donusumu buraya birakiyor.
+    /// </summary>
+    public static CsItem ForTeam(CsItem item, CsTeam team) =>
+        item == CsItem.Molotov && team == CsTeam.CounterTerrorist
+            ? CsItem.Incendiary
+            : item;
 
     private static readonly Random Random = new();
 

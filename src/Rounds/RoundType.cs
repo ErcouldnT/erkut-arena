@@ -27,8 +27,20 @@ namespace ErkutArena.Rounds;
 /// </param>
 /// <param name="NoScope">
 /// Durbun kullanimi engellensin mi. Motorun bunu kapatan bir ayari yok;
-/// engelleme <see cref="NoScopeGuard"/> tarafindan her tikte yakinlastirmayi
-/// sifirlayarak yapiliyor.
+/// engelleme <see cref="NoScopeGuard"/> tarafindan silahin ikincil atesi
+/// kilitlenerek yapiliyor.
+/// </param>
+/// <param name="Infinite">
+/// Ek esyalar tukendikce yenilensin mi. Atilan her el bombasinin yerine
+/// yenisi konuyor, yani pratikte sinirsiz.
+/// </param>
+/// <param name="BlindSeconds">
+/// Round basinda iki tarafi da kac saniye kor birak. Sifir ise kimse
+/// korlestirilmez.
+/// </param>
+/// <param name="Convars">
+/// Bu tur sunucu geneli secildiginde uygulanacak ayarlar. Tur degisince
+/// <see cref="RoundConvars"/> onlari varsayilanina geri cekiyor.
 /// </param>
 /// <param name="Weight">
 /// Bu turun secilme agirligi. Buyuk deger daha sik demek. Esit agirlik
@@ -43,6 +55,9 @@ public sealed record RoundType(
     IReadOnlyList<CsItem>? Alternatives = null,
     IReadOnlyList<CsItem>? Extras = null,
     bool NoScope = false,
+    bool Infinite = false,
+    float BlindSeconds = 0f,
+    IReadOnlyList<string>? Convars = null,
     bool Armor = true,
     bool Helmet = true,
     bool EnabledByDefault = true,
@@ -53,6 +68,9 @@ public sealed record RoundType(
 
     /// <summary>Silahlarin yaninda verilen esyalar.</summary>
     public IReadOnlyList<CsItem> Items => Extras ?? [];
+
+    /// <summary>Bu tur secildiginde uygulanacak sunucu ayarlari.</summary>
+    public IReadOnlyList<string> ServerConvars => Convars ?? [];
 
     public bool HasChoices => Choices.Count > 0;
 
@@ -74,19 +92,19 @@ public static class RoundCatalog
         // Agirliklar oyunun temposunu belirliyor: tufek roundu en sik, egzotik
         // turler nadir. Toplam 100 olacak sekilde secildi, boylece degerler
         // dogrudan yuzde olarak okunuyor.
-        new(0, "round.rifle", CsItem.AK47, CsItem.Deagle, Weight: 32,
+        new(0, "round.rifle", CsItem.AK47, CsItem.Deagle, Weight: 25,
             Alternatives: [CsItem.AK47, CsItem.M4A1S, CsItem.M4A4, CsItem.Galil, CsItem.Famas, CsItem.AUG, CsItem.SG553]),
 
-        new(1, "round.pistol", null, CsItem.USPS, Weight: 12,
+        new(1, "round.pistol", null, CsItem.USPS, Weight: 10,
             Alternatives: [CsItem.USPS, CsItem.Glock, CsItem.P250, CsItem.FiveSeven, CsItem.Tec9, CsItem.CZ75, CsItem.P2000, CsItem.Elite, CsItem.Deagle, CsItem.Revolver]),
 
         new(2, "round.deagle", null, CsItem.Deagle, Weight: 6),
 
-        new(3, "round.awp", CsItem.AWP, CsItem.Deagle, Weight: 8),
+        new(3, "round.awp", CsItem.AWP, CsItem.Deagle, Weight: 6),
 
         new(4, "round.scout", CsItem.SSG08, CsItem.Deagle, Weight: 5),
 
-        new(5, "round.smg", CsItem.MP9, CsItem.Glock, Weight: 8,
+        new(5, "round.smg", CsItem.MP9, CsItem.Glock, Weight: 6,
             Alternatives: [CsItem.MP9, CsItem.MP7, CsItem.MP5SD, CsItem.UMP45, CsItem.P90, CsItem.Mac10, CsItem.Bizon]),
 
         new(6, "round.shotgun", CsItem.Nova, CsItem.Glock, Weight: 4,
@@ -108,12 +126,12 @@ public static class RoundCatalog
         // oldurmek uc isabet istiyor ve round suruncemede kaliyor.
         new(9, "round.grenade", null, null,
             Extras: [CsItem.HighExplosiveGrenade, CsItem.HighExplosiveGrenade, CsItem.HighExplosiveGrenade],
-            Armor: false, Helmet: false, Weight: 6),
+            Infinite: true, Armor: false, Helmet: false, Weight: 5),
 
         // Sis + patlayici: once korlestir, sonra at.
         new(10, "round.flashnade", null, null,
             Extras: [CsItem.FlashbangGrenade, CsItem.FlashbangGrenade, CsItem.HighExplosiveGrenade],
-            Armor: false, Helmet: false, Weight: 5),
+            Armor: false, Helmet: false, Weight: 4),
 
         // Durbunsuz AWP: govdeye tek isabet yine oldurur, ama nisan almak
         // tamamen refleks meselesi olur.
@@ -124,6 +142,29 @@ public static class RoundCatalog
         // Zeus: tek sarj, isabet ederse kesin olum. Iskalarsan bicak kaldi.
         new(13, "round.zeus", null, null,
             Extras: [CsItem.Zeus], Armor: false, Helmet: false, Weight: 1),
+
+        // Sinirsiz molotof. Terorist tarafi Molotov, karsi taraf Incendiary
+        // aliyor -- motorda iki ayri esya ve yanlisini vermek sessizce
+        // basarisiz oluyor; donusum techizat verilirken yapiliyor.
+        new(14, "round.molotov", null, null,
+            Extras: [CsItem.Molotov], Infinite: true,
+            Armor: false, Helmet: false, Weight: 4),
+
+        // Kor dovus: iki taraf da round basinda korlestiriliyor.
+        new(15, "round.blind", CsItem.AK47, null,
+            BlindSeconds: 3.5f, Weight: 4),
+
+        // Sessiz: yalnizca susturuculu silahlar ve ayak sesi yok. Duyma
+        // ustunlugu ortadan kalkinca kavga tamamen goze kaliyor.
+        new(16, "round.silent", CsItem.M4A1S, CsItem.USPS,
+            Alternatives: [CsItem.M4A1S, CsItem.USPS],
+            Convars: ["sv_footsteps 0"], Weight: 4),
+
+        // Zeus + sinirsiz sis: gorusu kendin kapatiyorsun, sonra sisin
+        // icinde avlaniyorsun. Tek isabet yeter.
+        new(17, "round.zeus_smoke", null, null,
+            Extras: [CsItem.Zeus, CsItem.Smoke], Infinite: true,
+            Armor: false, Helmet: false, Weight: 3),
     ];
 
     private static readonly Dictionary<int, RoundType> ById = All.ToDictionary(r => r.Id);

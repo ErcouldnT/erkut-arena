@@ -7,13 +7,21 @@ namespace ErkutArena.Rounds;
 /// <summary>
 /// Durbunsuz roundlarda yakinlastirmayi engeller.
 ///
-/// CS2'de durbunu kapatan bir ayar yok: silah ya durbunlu ya degil. Tek yol,
-/// yakinlastirma seviyesini sifirda tutmak. Bu her tikte yapiliyor -- daha
-/// seyrek bir zamanlayici, oyuncunun ekraninin gozle gorulur sekilde
-/// titremesi demek: durbun aciliyor, bir sonraki kontrolde kapaniyor.
+/// CS2'de durbunu kapatan bir ayar yok. Iki yol var ve ikisi de kullaniliyor:
 ///
-/// IZLENEN LISTE TUR BASINA KURULUYOR, her tikte aranmiyor. Onaltı arenanin
-/// hepsini her tikte taramak saniyede binlerce gereksiz karsilastirma demek;
+///   1. SILAHIN IKINCIL ATESI KILITLENIYOR. Durbun ikincil atesle aciliyor,
+///      dolayisiyla asil engel bu. Motor bu alani her atesten sonra yeniden
+///      hesapladigi icin her tikte yeniden yazilmasi gerekiyor.
+///
+///   2. Yakinlastirma seviyesi sifirlaniyor. Ilk basina yedek: istemci
+///      durbunu kendi tahmin ettigi icin kilit devreye girmeden once ekran
+///      yakinlasmis olabiliyor.
+///
+/// Yalnizca ikincisini kullanan ilk surum yeterli olmadi -- durbun aciliyor,
+/// sonra kapaniyordu. Kaynagi kesmek, sonucu geri almaktan iyi.
+///
+/// IZLENEN LISTE TUR BASINA KURULUYOR, her tikte aranmiyor. Onalti arenayi
+/// her tikte taramak saniyede binlerce gereksiz karsilastirma demek;
 /// durbunsuz round nadir oldugu icin liste cogu zaman bos ve tik bedava
 /// donuyor.
 /// </summary>
@@ -44,17 +52,27 @@ public sealed class NoScopeGuard
             if (weapon is null || !weapon.IsValid)
                 continue;
 
-            var gun = new CCSWeaponBaseGun(weapon.Handle);
-            if (gun.ZoomLevel == 0)
-                continue;
-
-            gun.ZoomLevel = 0;
-
-            // Degisikligi istemciye bildirmek sart: istemci yakinlastirmayi
-            // kendi tahmin ediyor ve sunucu tarafinda sessizce degistirilen
-            // deger ona ulasmiyor -- durbun kapanmiyor, yalnizca sunucu
-            // kapandigini saniyor.
-            Utilities.SetStateChanged(gun, "CCSWeaponBaseGun", "m_zoomLevel");
+            Lock(weapon);
         }
+    }
+
+    private static void Lock(CBasePlayerWeapon weapon)
+    {
+        // Ikincil ates erisilemeyecek kadar ileri bir tike itiliyor.
+        if (weapon.NextSecondaryAttackTick != int.MaxValue)
+        {
+            weapon.NextSecondaryAttackTick = int.MaxValue;
+            Utilities.SetStateChanged(weapon, "CBasePlayerWeapon", "m_nNextSecondaryAttackTick");
+        }
+
+        var gun = new CCSWeaponBaseGun(weapon.Handle);
+        if (gun.ZoomLevel == 0)
+            return;
+
+        // Kilit devreye girmeden once acilmis bir durbun kaliyorsa kapat.
+        // Degisikligi istemciye bildirmek sart: istemci yakinlastirmayi kendi
+        // tahmin ediyor ve sunucuda sessizce degistirilen deger ona ulasmiyor.
+        gun.ZoomLevel = 0;
+        Utilities.SetStateChanged(gun, "CCSWeaponBaseGun", "m_zoomLevel");
     }
 }

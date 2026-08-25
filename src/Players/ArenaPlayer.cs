@@ -58,6 +58,13 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
     public bool TeamChangeByPlugin { get; set; }
 
     /// <summary>
+    /// Bu roundda korlestirildi mi. Techizat round basina birden fazla kez
+    /// veriliyor ve korlugu her seferinde yenilemek oyuncuyu round boyunca
+    /// kor birakirdi.
+    /// </summary>
+    public bool Blinded { get; set; }
+
+    /// <summary>
     /// En son duyurulan rakibin adi; rakipsizken null.
     ///
     /// Duyurunun tekrarini onlemek icin tutuluyor. Turler kavga temposuyla

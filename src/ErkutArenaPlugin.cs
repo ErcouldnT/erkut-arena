@@ -51,6 +51,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private MatchWatcher _match = null!;
     private WarmupDirector _warmup = null!;
     private readonly NoScopeGuard _noScope = new();
+    private readonly RoundConvars _roundConvars = new();
     private string _currentMap = "";
 
     /// <summary>
@@ -201,6 +202,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _waiting.Clear();
         _players.Clear();
         _noScope.Clear();
+        _roundConvars.OnMapStart();
         _bots.OnMapStart();
         _match.OnMapStart();
         _warmup.OnMapStart();
@@ -374,6 +376,12 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         Server.ExecuteCommand("ammo_grenade_limit_total 6");
         Server.ExecuteCommand("ammo_grenade_limit_default 3");
         Server.ExecuteCommand("ammo_grenade_limit_flashbang 2");
+
+        // Sinirsiz turlerde bomba atildikca yenisi veriliyor; tasima siniri
+        // dolu oldugu icin yenileme ancak elindeki bittiginde tutuyor.
+        // Molotof ve sis icin sinirin bir olmasi tam istenen sey: at, bitsin,
+        // yenisi gelsin.
+        Server.ExecuteCommand("ammo_grenade_limit_smokegrenade 1");
 
         // Round temposu: 1v1'de bir round saniyeler suruyor, dakikalar degil.
         // Uzun roundtime, kazanan belli olduktan sonra bos bekleme demek.
@@ -1161,6 +1169,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             });
         }
 
+        // Sunucu geneli turun ayarlari (ornegin sessiz roundda ayak sesleri).
+        // Ilk arenanin turu sunucu genelini temsil ediyor; hepsi ayni olmasa
+        // bile ayar sunucu geneli oldugu icin tek bir karar verilebilir.
+        _roundConvars.Apply(_arenas.FirstOrDefault(a => a.HasPlayers)?.RoundType);
+
         // Durbunsuz roundda oynayanlari topla; tik bunlari kapali tutacak.
         _noScope.Watch(_arenas
             .Where(a => a.RoundType is { NoScope: true })
@@ -1262,6 +1275,45 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
     private Arena.Arena? FindArenaOf(ArenaPlayer player) =>
         _arenas.FirstOrDefault(a => ReferenceEquals(a.SideA, player) || ReferenceEquals(a.SideB, player));
+
+    /// <summary>
+    /// Sinirsiz turlerde atilan el bombasinin yerine yenisini koyar.
+    ///
+    /// Bir kare bekleniyor: bomba olay aninda henuz oyuncunun elinden
+    /// ayrilmamis oluyor ve hemen yenisini vermek tasima sinirina takilip
+    /// sessizce yok sayiliyor.
+    /// </summary>
+    [GameEventHandler(HookMode.Post)]
+    public HookResult OnGrenadeThrown(EventGrenadeThrown @event, GameEventInfo info)
+    {
+        var controller = @event.Userid;
+        if (controller is null || !controller.IsValid)
+            return HookResult.Continue;
+
+        var player = _players.Find(controller);
+        if (player is null)
+            return HookResult.Continue;
+
+        var arena = FindArenaOf(player);
+        if (arena?.RoundType is not { Infinite: true } roundType)
+            return HookResult.Continue;
+
+        Server.NextFrame(() =>
+        {
+            if (!player.IsValid || !player.Controller.PawnIsAlive)
+                return;
+
+            // YALNIZCA EL BOMBALARI yenileniyor. Zeus da bir "ek esya" ama
+            // her atista yenilenen bir Zeus, her isabetin kesin olum oldugu
+            // bir turde sinirsiz kesin olum demek -- tur oynanamaz hale
+            // gelirdi. Yenilenen sey atilan seyin turu: bomba.
+            foreach (var item in roundType.Items.Where(ArenaSeating.IsGrenade))
+                player.Controller.GiveNamedItem(
+                    ArenaSeating.ForTeam(item, player.Controller.Team));
+        });
+
+        return HookResult.Continue;
+    }
 
     [GameEventHandler(HookMode.Post)]
     public HookResult OnPlayerDeath(EventPlayerDeath @event, GameEventInfo info)
