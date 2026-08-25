@@ -1,5 +1,6 @@
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Entities;
+using CounterStrikeSharp.API.Modules.Entities.Constants;
 using ErkutArena.Rounds;
 
 namespace ErkutArena.Players;
@@ -15,10 +16,25 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
 {
     public CCSPlayerController Controller { get; } = controller;
 
-    /// <summary>Botlarin SteamID'si yok; kalici hicbir sey yazilmaz.</summary>
-    public SteamID? SteamId => Controller.AuthorizedSteamID;
+    /// <summary>
+    /// Oyuncunun SteamID'si. Gecersiz kayit ve botlar icin null.
+    ///
+    /// GECERLILIK KONTROLU SART, sadece temizlik degil. Ayrilan oyuncunun
+    /// varligi motor tarafindan yok ediliyor ama bu nesne bir round boyunca
+    /// arena sonuclarinda yasamaya devam ediyor. Olu bir varliktan sema alani
+    /// okumak "Schema target points to null" istisnasi atiyor -- ve bu istisna
+    /// round basi isleyicisinin ortasinda patladigi icin ATAMA HIC
+    /// YAPILMIYORDU: siralama kurulmuyor, kimse arenaya oturtulmuyor,
+    /// oyuncular oldugu yerde kaliyor.
+    ///
+    /// Canli sunucu logunda bu her round tekrarliyordu:
+    ///   Round basi hatasi: Schema target points to null. (Parameter 'pointer')
+    ///     at StatsTracker.RecordRound -> RoundPreStartCore
+    /// </summary>
+    public SteamID? SteamId => Controller.IsValid ? Controller.AuthorizedSteamID : null;
 
-    public bool IsBot => Controller.IsBot;
+    /// <summary>Bot mu. Gecersiz kayit icin false -- olu varliktan okumak atiyor.</summary>
+    public bool IsBot => Controller.IsValid && Controller.IsBot;
 
     public bool IsValid =>
         Controller is { IsValid: true, IsHLTV: false }
@@ -28,6 +44,30 @@ public sealed class ArenaPlayer(CCSPlayerController controller)
 
     /// <summary>AFK oyuncu ladder'dan cikarilip bekleme sirasina alinir.</summary>
     public bool IsAfk { get; set; }
+
+    /// <summary>
+    /// Su anki takim degisimini eklenti yapiyor.
+    ///
+    /// Bunu ayirt etmek sart: eklenti oyuncuyu izleyiciye aldiginda (kuyruga
+    /// dusen, AFK'ya gecen) motor ayni takim degisim olayini yayinliyor ve
+    /// olay isleyicisi bunu "oyuncu masadan kalkti" diye okuyup AFK
+    /// isaretliyordu. Sonucu bir tuzakti: sirasi gelmedigi icin bir round
+    /// bekleyen oyuncu AFK olarak isaretleniyor, AFK oldugu icin bir daha
+    /// arenaya atanmiyor ve yeniden baglanana kadar oynayamiyordu.
+    /// </summary>
+    public bool TeamChangeByPlugin { get; set; }
+
+    /// <summary>
+    /// Bu round icin secilmis silah.
+    ///
+    /// Round basinda BIR KEZ secilip burada tutuluyor. Onceki surumde secim
+    /// techizat verilirken yapiliyordu ve techizat round basina birden fazla
+    /// kez veriliyor (round basi, dogus olayi, dogus olayindan sonraki kare) --
+    /// yani her seferinde yeni bir zar atiliyordu. Oyuncu AK ile doguyor, bir
+    /// kare sonra elinde Famas buluyordu. Disaridan bakildiginda bu "silah
+    /// agirliklari calismiyor, hep rastgele geliyor" gibi gorunuyor.
+    /// </summary>
+    public CsItem? RoundWeapon { get; set; }
 
     /// <summary>
     /// Bu haritadaki arena sirasi. 0 = en ust arena. Bekleme sirasindakiler

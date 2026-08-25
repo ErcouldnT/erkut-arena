@@ -89,8 +89,7 @@ public sealed class ArenaLadder(LadderOptions options)
                 ranking.Add(p);
         }
 
-        // Botlar gercek oyunculardan sonra: ust arenalar insanlarin olmali.
-        return [.. ranking.Where(p => p.IsValid).OrderBy(p => p.IsBot)];
+        return [.. ranking.Where(p => p.IsValid)];
     }
 
 

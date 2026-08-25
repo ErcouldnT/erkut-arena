@@ -18,8 +18,11 @@ public sealed class ArenaConfig : BasePluginConfig
     [JsonPropertyName("stats")]
     public StatsOptions Stats { get; set; } = new();
 
-    [JsonPropertyName("bots")]
-    public BotOptions Bots { get; set; } = new();
+    [JsonPropertyName("warmup")]
+    public WarmupOptions Warmup { get; set; } = new();
+
+    [JsonPropertyName("rounds")]
+    public RoundOptions Rounds { get; set; } = new();
 
     [JsonPropertyName("match")]
     public MatchOptions Match { get; set; } = new();
@@ -111,22 +114,64 @@ public sealed class StatsOptions
     public int LeaderboardSize { get; set; } = 10;
 }
 
-public sealed class BotOptions
+public sealed class WarmupOptions
 {
-    [JsonPropertyName("enabled")]
-    public bool Enabled { get; set; } = true;
-
-    /// <summary>0=kolay 1=normal 2=zor 3=uzman.</summary>
-    [JsonPropertyName("difficulty")]
-    public int Difficulty { get; set; } = 3;
+    /// <summary>
+    /// Warmup'in bitip macin baslamasi icin gereken en az oyuncu sayisi.
+    ///
+    /// Altinda kalindiginda warmup SONSUZ olur: tek basina baglanan oyuncu
+    /// kendi kendine round oynamak yerine arenada isinmaya devam eder ve
+    /// ladder anlamsiz bir sekilde ilerlemez.
+    /// </summary>
+    [JsonPropertyName("minimum-players")]
+    public int MinimumPlayers { get; set; } = 2;
 
     /// <summary>
-    /// Warmup sirasinda bot yerlestirme mantigi calissin mi. Varsayilan kapali:
-    /// warmup'ta oyuncular surekli yeniden doguyor ve her dogusta bot kotasini
-    /// yeniden hesaplamak sunucuyu kilitliyor.
+    /// Yeterli oyuncu toplandiginda calisan geri sayimin uzunlugu (saniye).
+    /// Sayac bitince mac basliyor.
     /// </summary>
-    [JsonPropertyName("manage-during-warmup")]
-    public bool ManageDuringWarmup { get; set; } = false;
+    [JsonPropertyName("countdown-seconds")]
+    public int CountdownSeconds { get; set; } = 300;
+}
+
+public sealed class RoundOptions
+{
+    /// <summary>
+    /// Bir roundda tum arenalar AYNI turu mu oynasin.
+    ///
+    /// Acik olmasi agirliklarin gorunur olmasini sagliyor: kapaliyken her arena
+    /// kendi zarini atiyor ve 16 arenanin her turlu round turunu ayni anda
+    /// gostermesi, sunucu genelinde "hep rastgele" hissi veriyor -- agirliklar
+    /// dogru calissa bile. Acikken tufek roundu tum sunucuda ayni anda geliyor
+    /// ve ust uste tekrarlayabiliyor.
+    ///
+    /// Tercihi bu turu kapatmis oyuncularin oldugu arena kendi kesisiminden
+    /// secmeye devam ediyor -- sunucu geneli bir varsayilan, zorlama degil.
+    /// </summary>
+    [JsonPropertyName("server-wide")]
+    public bool ServerWide { get; set; } = true;
+
+    /// <summary>
+    /// Round turlerinin secilme agirliklari. Anahtar, dil dosyasindaki
+    /// "round." onekinden sonraki ad ("rifle", "pistol", ...).
+    ///
+    /// Buyuk deger daha sik demek. Toplam 100 olacak sekilde secildi, boylece
+    /// degerler dogrudan yuzde olarak okunuyor. Listede olmayan bir tur
+    /// kataloktaki varsayilan agirligini kullanir.
+    /// </summary>
+    [JsonPropertyName("weights")]
+    public Dictionary<string, int> Weights { get; set; } = new()
+    {
+        ["rifle"] = 40,
+        ["pistol"] = 14,
+        ["deagle"] = 8,
+        ["awp"] = 10,
+        ["scout"] = 6,
+        ["smg"] = 10,
+        ["shotgun"] = 5,
+        ["lmg"] = 2,
+        ["knife"] = 5,
+    };
 }
 
 public sealed class MatchOptions
@@ -166,4 +211,22 @@ public sealed class CommandOptions
 
     [JsonPropertyName("stats")]
     public string[] Stats { get; set; } = ["stats", "rank", "istatistik"];
+
+    /// <summary>
+    /// Hizli silah komutlarina eklenecek ek adlar: round adi -> takma adlar.
+    ///
+    /// Komutun kendi adi kataloktan geliyor (!rifle, !pistol); buradakiler
+    /// onun yaninda calisan Turkce karsiliklari. Ayri tutulmalari, katalona
+    /// yeni bir tur eklendiginde komudun ceviri beklemeden var olmasini
+    /// sagliyor.
+    /// </summary>
+    [JsonPropertyName("gun-aliases")]
+    public Dictionary<string, string[]> GunAliases { get; set; } = new()
+    {
+        ["rifle"] = ["tufek"],
+        ["pistol"] = ["tabanca"],
+        ["smg"] = ["hafif"],
+        ["shotgun"] = ["pompali"],
+        ["lmg"] = ["agir"],
+    };
 }

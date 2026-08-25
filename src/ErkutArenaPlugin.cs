@@ -2,6 +2,7 @@ using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
 using CounterStrikeSharp.API.Modules.Entities.Constants;
+using CounterStrikeSharp.API.Modules.Timers;
 using CounterStrikeSharp.API.Modules.Utils;
 using ErkutArena.Arena;
 using ErkutArena.Bots;
@@ -27,7 +28,7 @@ namespace ErkutArena;
 public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 {
     public override string ModuleName => "Erkut's Arena";
-    public override string ModuleVersion => "0.1.0";
+    public override string ModuleVersion => "0.2.0";
     public override string ModuleAuthor => "Erkut Tekoglu";
     public override string ModuleDescription => "Coklu arena 1v1 ladder modu.";
 
@@ -39,35 +40,64 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     private readonly Queue<ArenaPlayer> _waiting = new();
 
     private ArenaLadder _ladder = new(new LadderOptions());
-    private BotManager _bots = new(new BotOptions(), null!);
+    private BotGuard _bots = null!;
     private ArenaDatabase? _database;
     private StatsTracker _stats = new(new StatsOptions(), null);
     private ArenaSeating _seating = null!;
     private GeoLocator? _geo;
     private TeamChanges _teams = null!;
+    private AfkService _afk = null!;
     private Chat _chat = null!;
     private MatchWatcher _match = null!;
+    private WarmupDirector _warmup = null!;
     private string _currentMap = "";
+
+    /// <summary>
+    /// Round'u bitirme istegi gonderildi mi.
+    ///
+    /// Bitirme bir sonraki dunya guncellemesine erteleniyor ve o ana kadar
+    /// baska olumler gelebiliyor; bayrak olmadan ayni round icin birden fazla
+    /// bitirme cagrisi yapiliyor ve motor round sayacini birden fazla
+    /// ilerletiyor.
+    /// </summary>
+    private bool _roundEnding;
 
     /// <summary>Arena bulunamadi uyarisinin basildigi harita; tekrari onluyor.</summary>
     private string _arenaWarningMap = "";
 
     /// <summary>
-    /// Sunucu warmup'ta mi. Bot yonetimi bu bilgiye gore duruyor.
+    /// Oyun kurallari nesnesi -- warmup durumu ve round bitirme buradan.
     /// </summary>
-    private bool InWarmup =>
+    private static CCSGameRules? GameRules =>
         Utilities.FindAllEntitiesByDesignerName<CCSGameRulesProxy>("cs_gamerules")
-            .FirstOrDefault()?.GameRules?.WarmupPeriod ?? false;
+            .FirstOrDefault()?.GameRules;
+
+    private bool InWarmup => GameRules?.WarmupPeriod ?? false;
+
+    /// <summary>
+    /// Oynayabilecek durumda olan gercek oyuncu sayisi.
+    /// Warmup karari ve round bitisi bu sayiya bakiyor -- AFK olan biri
+    /// sunucuda olsa da masada degil.
+    /// </summary>
+    private int ActivePlayerCount => _players.Humans.Count(p => !p.IsAfk);
 
     public void OnConfigParsed(ArenaConfig config)
     {
         Config = config;
         _ladder = new ArenaLadder(config.Ladder);
+
+        var unknown = RoundCatalog.ApplyWeights(config.Rounds.Weights);
+        if (unknown.Count > 0)
+            Logger.LogWarning(
+                "Yapilandirmada taninmayan round adlari yok sayildi: {0}. " +
+                "Gecerli adlar: {1}.",
+                string.Join(", ", unknown),
+                string.Join(", ", RoundCatalog.All.Select(r => r.Name)));
     }
 
     public override void Load(bool hotReload)
     {
-        _bots = new BotManager(Config.Bots, Logger);
+        _bots = new BotGuard(Logger);
 
         if (Config.Database.Enabled)
         {
@@ -81,15 +111,26 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         // Veritabani eklentinin kendi klasorunde aranir; yoksa ulke ve dil
         // tespiti sessizce devre disi kalir.
         _geo = new GeoLocator(Path.Combine(ModuleDirectory, "GeoLite2-Country.mmdb"), Logger);
-        _teams = new TeamChanges(_players, _chat, Config.Commands.Afk.FirstOrDefault() ?? "afk");
+
+        _afk = new AfkService(_chat, Config.Commands.Afk.FirstOrDefault() ?? "afk")
+        {
+            Bench = BenchAndForfeit,
+            Enqueue = EnqueueWaiting,
+        };
+
+        _teams = new TeamChanges(_players, _afk);
         _seating = new ArenaSeating(this, _chat, () => _arenas.Count);
         _match = new MatchWatcher(Config.Match, _chat, Logger);
+        _warmup = new WarmupDirector(Config.Warmup, _chat, Logger);
 
         var menus = new PreferencesMenu(_chat, SavePreferences);
 
         new ArenaCommands(
             this, Config.Commands, _chat, _players, _database, Config.Stats,
-            QueuePositionOf, menus)
+            QueuePositionOf, menus, _afk)
+            .Register();
+
+        new QuickGunCommands(this, Config.Commands, _chat, _players, SavePreferences)
             .Register();
 
         Logger.LogInformation("Yukleniyor (hotReload={0}). Harita: '{1}'.", hotReload, Server.MapName);
@@ -97,6 +138,19 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         RegisterListener<Listeners.OnMapStart>(OnMapStart);
         RegisterListener<Listeners.OnClientPutInServer>(OnClientPutInServer);
         RegisterListener<Listeners.OnClientDisconnect>(OnClientDisconnect);
+
+        // Nabiz: warmup karari, bot temizligi ve warmup icindeki arena
+        // dongusu buradan surur.
+        //
+        // Bu isler eskiden DOGUS OLAYINDAN suruluyordu ve sunucuyu
+        // kilitliyordu: warmup'ta oyuncular saniyede birkac kez yeniden
+        // doguyor, her dogus butun hesabi bastan yaptiriyordu. Sabit araliklı
+        // bir zamanlayici, yuku oyuncu sayisindan ve dogus sikligindan
+        // bagimsiz kiliyor.
+        //
+        // Zamanlayici Load icinde kuruluyor, OnMapStart icinde degil: harita
+        // basinda kurulan zamanlayicilar harita gecisinde iptal ediliyor.
+        AddTimer(2.0f, Heartbeat, TimerFlags.REPEAT);
 
         if (hotReload)
         {
@@ -118,6 +172,8 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         _players.Clear();
         _bots.OnMapStart();
         _match.OnMapStart();
+        _warmup.OnMapStart();
+        _roundEnding = false;
 
         // Arenalar burada KURULMUYOR, yalnizca sifirlaniyor.
         //
@@ -255,11 +311,27 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         Server.ExecuteCommand("mp_roundtime 1.5");
         Server.ExecuteCommand("mp_roundtime_defuse 1.5");
         Server.ExecuteCommand("mp_round_restart_delay 1");
-        Server.ExecuteCommand("mp_warmuptime 300");
         Server.ExecuteCommand("mp_autokick 0");
         Server.ExecuteCommand("mp_teamcashawards 0");
         Server.ExecuteCommand("mp_playercashawards 0");
         Server.ExecuteCommand("sv_disable_radar 1");
+
+        // mp_warmuptime burada YAZILMIYOR: warmup suresinin sahibi
+        // WarmupDirector ve oyuncu sayisina gore degistiriyor. Iki yerden
+        // yazmak, sunucu doluyken bile sonsuz warmup'ta takilmak demek.
+
+        // Olen oyuncunun silahi yere dusmesin. Coklu arenada arenalar birbirine
+        // yakin ve yere dusen bir silah komsu arenaya yuvarlanip o roundun
+        // techizat dengesini bozabiliyor -- tabanca roundunda AWP bulmak gibi.
+        Server.ExecuteCommand("mp_death_drop_gun 0");
+        Server.ExecuteCommand("mp_death_drop_grenade 0");
+        Server.ExecuteCommand("mp_death_drop_defuser 0");
+
+        // Bu sunucuda bot yok. Kotayi burada da yaziyoruz ki arena kurulur
+        // kurulmaz gecerli olsun; surekliligi BotGuard sagliyor.
+        Server.ExecuteCommand("bot_quota_mode normal");
+        Server.ExecuteCommand("bot_quota 0");
+        Server.ExecuteCommand("bot_kick");
 
         // Sohbet ve sesli konusma herkese acik: olu, izleyici, karsi takim --
         // ayrim yok. Coklu arenada "takim" yalnizca motorun hasar kurallarini
@@ -300,7 +372,13 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     /// basinda gercek listeyle karsilastiriyoruz. Kendi kendini onaran bir
     /// yaklasim: kacirilan her baglanma bir sonraki roundda toparlaniyor.
     /// </summary>
-    private void SyncPlayers()
+    /// <param name="retryProfiles">
+    /// Eksik kalan profil yuklemeleri tekrar denensin mi. Round basinda evet,
+    /// nabizda hayir: nabiz iki saniyede bir calisiyor ve profili bir sebeple
+    /// hic tamamlanamayan tek bir oyuncu, surekli veritabani sorgusuna yol
+    /// acardi.
+    /// </param>
+    private void SyncPlayers(bool retryProfiles = true)
     {
         int removed = _players.RemoveStale();
         if (removed > 0)
@@ -308,10 +386,10 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
         foreach (var controller in Utilities.GetPlayers())
         {
-            if (controller is not { IsValid: true, IsHLTV: false })
-                continue;
-
-            if (controller.Connected != PlayerConnectedState.Connected)
+            // Bot kayda hic girmiyor. Sunucuda bot olmamasi gerekiyor ve
+            // BotGuard onlari atiyor; ikisi arasinda gecen birkac karede
+            // ortaya cikan bir botu arenaya oturtmanin anlami yok.
+            if (!IsHuman(controller))
                 continue;
 
             if (_players.Find(controller) is null)
@@ -325,6 +403,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             // fonksiyon sessizce cikiyor. Sonuc, oyuncunun kaydedilmis
             // tercihlerinin hic uygulanmamasi -- kaydediliyor ama geri
             // gelmiyor. Her round basinda eksik kalanlari tamamliyoruz.
+            if (!retryProfiles)
+                continue;
+
             var known = _players.Find(controller)!;
             if (!known.ProfileLoaded)
                 BeginLoadProfile(known);
@@ -333,25 +414,75 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
     private void Register(CCSPlayerController controller)
     {
+        // Baglanti durumuna BAKILMIYOR: bu metot baglanma olayindan da
+        // cagriliyor ve o anda durum henuz "Connected" olmayabiliyor. Kaydi
+        // orada reddetmek, oyuncunun ilk roundu kacirmasi demek. Bot ve HLTV
+        // suzgeci ise kesin -- ikisi de hicbir zaman arenaya girmemeli.
+        if (controller.IsBot || controller.IsHLTV)
+            return;
+
         var player = _players.Add(controller);
         _waiting.Enqueue(player);
 
-        if (!controller.IsBot)
-            ApplyGeoLocation(player);
-
-
+        ApplyGeoLocation(player);
         BeginLoadProfile(player);
+        Welcome(player);
 
-        ReconcileBots();
+        // Warmup karari oyuncu sayisina bagli ve bu az once degisti. Bir kare
+        // bekleniyor: baglanma aninda kayit henuz tamamlanmamis olabiliyor ve
+        // eksik sayimla sonsuz warmup'a girip hemen cikmak, iki tarafi da
+        // gereksiz duyuruya bogar.
+        Server.NextFrame(ReviewWarmup);
     }
 
     /// <summary>
-    /// Bot sayisini gozden gecirir. Bir kare bekliyoruz: baglanma ve ayrilma
-    /// olaylari sirasinda kayit henuz guncellenmemis olabiliyor ve yanlis
-    /// sayimla bot ekleyip hemen geri cekmeye yol aciyor.
+    /// Bekleme kuyruguna ekler. Ayni oyuncuyu iki kez eklemek, ona bir roundda
+    /// iki arena ayrilmasi demek -- ikincisi birincinin yerini ezer ve oyuncu
+    /// rakibinin gormedigi bir arenada kalir.
     /// </summary>
-    private void ReconcileBots() =>
-        Server.NextFrame(() => _bots.Reconcile(_players.All, InWarmup));
+    private void EnqueueWaiting(ArenaPlayer player)
+    {
+        if (!player.IsValid || _waiting.Contains(player))
+            return;
+
+        _waiting.Enqueue(player);
+    }
+
+    private void ReviewWarmup() => _warmup.Evaluate(ActivePlayerCount, InWarmup);
+
+    /// <summary>
+    /// Yeni gelene modu ve komutlari anlatir.
+    ///
+    /// GECIKME KASITLI. Baglanma anindaki sohbet, motorun kendi katilma
+    /// duyurulari ve varsa diger eklentilerin mesajlariyla dolu; oraya
+    /// yazilan bir metin okunmadan yukari kayiyor. Birkac saniye beklemek,
+    /// mesajin oyuncu haritayi gordukten sonra gelmesini sagliyor.
+    ///
+    /// Komut adlari yapilandirmadan okunuyor, metne gomulmuyor: sunucu
+    /// yoneticisi bir komudun adini degistirdiginde hos geldin metni yanlis
+    /// komutu ogretmeye devam ederse hicbir sey ogretmemekten kotu olur.
+    /// </summary>
+    private void Welcome(ArenaPlayer player)
+    {
+        AddTimer(6.0f, () =>
+        {
+            if (!player.IsValid || player.IsBot)
+                return;
+
+            _chat.Send(player, "welcome.header");
+            _chat.Send(player, "welcome.guns", First(Config.Commands.Guns, "guns"));
+            _chat.Send(player, "welcome.rounds",
+                First(Config.Commands.Rounds, "rounds"),
+                First(Config.Commands.Queue, "queue"),
+                First(Config.Commands.Afk, "afk"));
+            _chat.Send(player, "welcome.stats",
+                First(Config.Commands.Top, "top"),
+                First(Config.Commands.Stats, "stats"));
+        });
+    }
+
+    private static string First(string[] names, string fallback) =>
+        names.FirstOrDefault() ?? fallback;
 
     /// <summary>
     /// Oyuncunun ulkesini bulur, dilini ayarlar ve girisini duyurur.
@@ -491,7 +622,15 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         }
 
         _players.Remove(controller);
-        ReconcileBots();
+
+        // Ayrilan oyuncu bir arenada olabilir: rakibi artik rakipsiz ve o
+        // arena hicbir zaman sonuc uretmez. Round'un kilitlenmemesi icin
+        // bitis kosulunu hemen yeniden degerlendiriyoruz.
+        Server.NextFrame(() =>
+        {
+            ReviewWarmup();
+            TerminateRoundIfPossible();
+        });
     }
 
 
@@ -537,9 +676,9 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     /// <summary>
     /// Round basladiginda herkesi arenasina yerlestirir.
     ///
-    /// Yalnizca dogus olayina ve zamanlayiciya guvenmek yetmiyordu: bot ilk
-    /// round karsiya geliyor, oldukten sonraki roundlarda haritanin baska bir
-    /// yerinde beliriyordu. Dogus olayi round atamasindan once gelebiliyor
+    /// Yalnizca dogus olayina ve zamanlayiciya guvenmek yetmiyordu: oyuncular
+    /// ilk round karsiya geliyor, oldukten sonraki roundlarda haritanin baska
+    /// bir yerinde beliriyordu. Dogus olayi round atamasindan once gelebiliyor
     /// (o anda arena henuz yok) ve atamadan sonraki zamanlayici da her zaman
     /// dogru ani yakalamiyor.
     ///
@@ -549,6 +688,12 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     [GameEventHandler(HookMode.Post)]
     public HookResult OnRoundStart(EventRoundStart @event, GameEventInfo info)
     {
+        // Round gercekten basladi: onceki round'un bitirme istegi kapandi.
+        // Prestart'ta da sifirlaniyor; ikisi birlikte, prestart'in kacirildigi
+        // durumlarda round'un kalici olarak "bitiyor" durumunda takilmasini
+        // engelliyor.
+        _roundEnding = false;
+
         foreach (var arena in _arenas)
         {
             foreach (var player in arena.Players)
@@ -574,6 +719,11 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     public HookResult OnMatchStart(EventRoundAnnounceMatchStart @event, GameEventInfo info)
     {
         _match.OnMatchRestart();
+
+        // Mac yeniden basladiginda oyun modu configi tekrar calisiyor ve
+        // bot_quota'yi kendi degerine cekiyor. Bayragi indirip bir sonraki
+        // nabizda convar'lari yeniden yazdiriyoruz.
+        _bots.Rearm();
 
         foreach (var player in _players.All)
         {
@@ -602,43 +752,150 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
 
     private HookResult RoundPreStartCore()
     {
+        // Yeni round basliyor: bitirme bayragi serbest.
+        _roundEnding = false;
+
         if (!EnsureArenas())
             return HookResult.Continue;
 
+        AdvanceRound();
+
+        return HookResult.Continue;
+    }
+
+    /// <summary>
+    /// Biten turu kapatir, siralamayi kurar ve herkesi yeni arenasina oturtur.
+    ///
+    /// Iki yerden cagriliyor: gercek round basindan ve warmup nabzindan.
+    /// Ayni kodun iki yolu birden surmesi bilincli -- "warmup klasik 1v1
+    /// multi arenanin aynisi olacak" sartinin tek gercek karsiligi bu. Warmup
+    /// icin ayri, basitlestirilmis bir yol yazmak kacinilmaz olarak iki farkli
+    /// davranis uretir: oyuncular isinirken bir moda, mac baslayinca baska bir
+    /// moda aliskin olur.
+    ///
+    /// Warmup'ta ATLANAN tek sey defter tutmak: skor, istatistik ve mac bitis
+    /// esigi. Isinma turlarinin leaderboard'a yazilmasi ya da maci bitirmesi
+    /// istenmiyor.
+    /// </summary>
+    private void AdvanceRound()
+    {
         SyncPlayers();
+
+        bool warmup = InWarmup;
 
         // Sonuclar round boyunca olum olaylarindan birikti; olum olmayan
         // arenalar burada tamamlaniyor (berabere ya da rakipsiz).
         var results = _arenas.Select(a => a.FinaliseResult()).ToList();
 
-        foreach (var result in results.Where(r => r.Outcome == ArenaOutcome.Decided))
-        {
-            _stats.RecordRound(result.Winner, result.Loser);
-
-            if (result.Winner is not null)
-            {
-                result.Winner.Score++;
-                result.Winner.Mvps++;
-            }
-        }
-
-        _match.CheckScores(_players.All);
-        _stats.Flush();
+        if (!warmup)
+            RecordResults(results);
 
         var ranking = _ladder.BuildRanking(results, DrainWaiting());
         RestoreSavedPlacements(ranking);
-
+        BenchAfk(ranking);
 
         foreach (var arena in _arenas)
             arena.Clear();
 
-        AssignToArenas(ranking);
-        _bots.Reconcile(_players.All, InWarmup);
-
-
-        return HookResult.Continue;
+        AssignToArenas(ranking, PickServerRound());
     }
 
+    /// <summary>
+    /// Skor, istatistik ve mac bitis esigi -- yani defter tutma.
+    ///
+    /// AYRI BIR try/catch ICINDE, cunku defter tutmak oyunu durdurmamali.
+    /// Burasi eskiden AdvanceRound'un govdesindeydi ve icinden atilan bir
+    /// istisna metodu yarida kesiyordu: siralama kurulmuyor, AssignToArenas
+    /// hic cagrilmiyor ve oyuncular arenasiz kaliyordu. Yani istatistik
+    /// katmanindaki bir hata butun modu durduruyordu.
+    ///
+    /// Canli sunucuda tam olarak bu yasandi: ayrilmis bir oyuncunun
+    /// varligindan SteamID okumak her round istisna atiyor, round basi
+    /// isleyicisi orada kesiliyor ve kimse arenaya oturtulmuyordu. Asil sebep
+    /// ArenaPlayer tarafinda giderildi; buradaki kusak, bir sonraki benzer
+    /// hatanin da modu durdurmamasi icin.
+    /// </summary>
+    private void RecordResults(List<ArenaResult> results)
+    {
+        try
+        {
+            foreach (var result in results.Where(r => r.Outcome == ArenaOutcome.Decided))
+            {
+                _stats.RecordRound(result.Winner, result.Loser);
+
+                if (result.Winner is not null)
+                {
+                    result.Winner.Score++;
+                    result.Winner.Mvps++;
+                }
+            }
+
+            _match.CheckScores(_players.All);
+            _stats.Flush();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Sonuclar kaydedilemedi: {0}\n{1}", ex.Message, ex.StackTrace);
+        }
+    }
+
+    /// <summary>
+    /// Bu roundun sunucu geneli turunu secer ve log'a yazar.
+    ///
+    /// Log satiri bilerek var: agirliklarin calisip calismadigi ancak
+    /// secimlerin kaydina bakilarak anlasilabiliyor. Oyun icinden bakildiginda
+    /// agirlikli secim ile duz rastgele secim ayni gorunuyor -- tek fark
+    /// uzun vadeli dagilim, ve onu goze gore degerlendirmek mumkun degil.
+    /// </summary>
+    private RoundType PickServerRound()
+    {
+        var round = RoundCatalog.PickForServer(_random);
+
+        Logger.LogInformation(
+            "Round turu: {0} (agirlik {1}/{2}).",
+            round.Name, RoundCatalog.WeightOf(round), RoundCatalog.TotalWeight);
+
+        return round;
+    }
+
+    /// <summary>
+    /// AFK oyunculari siralamadan cikarip kuyruga alir.
+    ///
+    /// Siralama round SONUCLARINDAN kuruluyor ve bir oyuncu round ortasinda
+    /// AFK'ya gecmis olabilir -- o round boyunca hala arenadaydi, dolayisiyla
+    /// sonuclarda gorunuyor. Filtrelemezsek bir sonraki round da ona arena
+    /// ayrilir; rakibi karsisinda hareketsiz bir hedef bulur ve ladder
+    /// oynamayan biri yuzunden bozulur.
+    /// </summary>
+    private void BenchAfk(List<ArenaPlayer> ranking)
+    {
+        foreach (var player in ranking.Where(p => p.IsAfk).ToList())
+        {
+            ranking.Remove(player);
+            EnqueueWaiting(player);
+            Benchme(player);
+        }
+    }
+
+
+    /// <summary>
+    /// Oyuncuyu izleyiciye alir: arena disinda kalanlar haritada basibos
+    /// dolasmasin. Zaten izleyicideyse dokunmuyoruz -- gereksiz takim
+    /// degisimi ekranda titremeye yol aciyor.
+    /// </summary>
+    private static void Benchme(ArenaPlayer player)
+    {
+        if (!player.IsValid || player.Controller.Team == CsTeam.Spectator)
+            return;
+
+        // Bu tasima eklentiden geliyor. Bayraksiz birakmak, olayi isleyen
+        // tarafin bunu "oyuncu izleyiciye gecti" diye okuyup AFK isaretlemesi
+        // demek -- ve AFK oyuncu bir daha arenaya atanmadigi icin sirasi
+        // gelmeyen oyuncu kalici olarak oyun disinda kalirdi.
+        player.TeamChangeByPlugin = true;
+        player.Controller.ChangeTeam(CsTeam.Spectator);
+        Server.NextFrame(() => player.TeamChangeByPlugin = false);
+    }
 
     /// <summary>
     /// Oyuncuya hangi arenada, kime karsi, hangi roundu oynadigini bildirir.
@@ -652,16 +909,22 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
     /// bakilabilir olmasini sagliyor.
     /// </summary>
     /// <summary>
-    /// Oyuncuyu izleyiciye alir: arena disinda kalanlar haritada basibos
-    /// dolasmasin. Zaten izleyicideyse dokunmuyoruz -- gereksiz takim
-    /// degisimi ekranda titremeye yol aciyor.
+    /// AFK'ya gecen oyuncuyu masadan kaldirir.
+    ///
+    /// Izleyiciye almak tek basina yetmiyor: oyuncu arenasinda gecerli bir
+    /// oyuncu olarak durmaya devam ediyor ve izleyici olarak olemedigi icin o
+    /// arena hicbir zaman sonuc uretmiyor. Round bitis kosulu devam eden
+    /// kavga kalmamasina bakiyor, dolayisiyla tek bir !afk butun sunucuyu
+    /// round suresi dolana kadar bekletebiliyordu.
+    ///
+    /// Kavgayi birakmak kaybetmektir: rakip galip sayiliyor.
     /// </summary>
-    private static void Benchme(ArenaPlayer player)
+    private void BenchAndForfeit(ArenaPlayer player)
     {
-        if (!player.IsValid || player.Controller.Team == CsTeam.Spectator)
-            return;
+        Benchme(player);
 
-        player.Controller.ChangeTeam(CsTeam.Spectator);
+        FindArenaOf(player)?.MarkDeath(player);
+        Server.NextFrame(TerminateRoundIfPossible);
     }
 
     private void Announce(Arena.Arena arena, ArenaPlayer? player, ArenaPlayer? opponent, RoundType roundType)
@@ -669,13 +932,13 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (player is null || !player.IsValid || player.IsBot)
             return;
 
-        string roundName = _chat.Text(player.Controller, roundType.TranslationKey);
-
         if (opponent is null)
         {
             _chat.Send(player, "arena.no_opponent");
             return;
         }
+
+        string roundName = _chat.Text(player.Controller, roundType.TranslationKey);
 
         _chat.Send(player, "arena.round_start", arena.DisplayNumber, opponent.Name, roundName);
         _chat.SendHud(player.Controller, "arena.round_start_hud",
@@ -736,7 +999,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         return ready;
     }
 
-    private void AssignToArenas(List<ArenaPlayer> ranking)
+    private void AssignToArenas(List<ArenaPlayer> ranking, RoundType serverRound)
     {
         var queue = new Queue<ArenaPlayer>(ranking);
 
@@ -748,7 +1011,10 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
             queue.TryDequeue(out var a);
             queue.TryDequeue(out var b);
 
-            var roundType = RoundCatalog.Pick(a?.EnabledRounds, b?.EnabledRounds, _random);
+            var roundType = Config.Rounds.ServerWide
+                ? RoundCatalog.PickWithDefault(a?.EnabledRounds, b?.EnabledRounds, serverRound, _random)
+                : RoundCatalog.Pick(a?.EnabledRounds, b?.EnabledRounds, _random);
+
             arena.Assign(a, b, roundType);
 
             _seating.Seat(arena);
@@ -769,7 +1035,7 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         while (queue.Count > 0)
         {
             var leftover = queue.Dequeue();
-            _waiting.Enqueue(leftover);
+            EnqueueWaiting(leftover);
             Benchme(leftover);
         }
 
@@ -849,11 +1115,167 @@ public sealed class ErkutArenaPlugin : BasePlugin, IPluginConfig<ArenaConfig>
         if (victim is null)
             return HookResult.Continue;
 
-        _stats.RecordDeath(_players.Find(@event.Attacker), victim);
+        // Warmup bir isinma turu: olumleri leaderboard'a yazmiyoruz.
+        if (!InWarmup)
+            _stats.RecordDeath(_players.Find(@event.Attacker), victim);
 
         FindArenaOf(victim)?.MarkDeath(victim);
 
+        // Bu olum son kavgayi da bitirmis olabilir. Yarim saniye bekliyoruz:
+        // ayni anda birden fazla arena sonuclanabiliyor ve her biri icin ayri
+        // bir bitirme cagrisi yapmak yerine hepsinin kaydedilmesini
+        // bekliyoruz.
+        AddTimer(0.5f, TerminateRoundIfPossible);
+
         return HookResult.Continue;
+    }
+
+    /// <summary>
+    /// Butun kavgalar bittiyse round'u bitirir.
+    ///
+    /// BU OLMADAN OYUN KILITLENIYOR. Motorun round bitis kosulu tek bir
+    /// takimin tumuyle elenmesi; coklu arenada bu neredeyse hic olmuyor.
+    /// 1. arenayi T tarafi, 2. arenayi CT tarafi kazandiginda her iki takimda
+    /// da hayatta oyuncu kaliyor ve motor round'u devam ettiriyor. Sonuc,
+    /// kavgalari saniyeler icinde biten oyuncularin round suresi dolana kadar
+    /// bos beklemesi -- disaridan bakildiginda sunucunun donmus gorunmesi.
+    ///
+    /// Tek oyuncusu olan arena beklenmiyor: rakipsiz oyuncu olmedigi icin
+    /// hicbir zaman sonuc uretmez ve onu beklemek ayni kilitlenmeyi geri
+    /// getirir.
+    /// </summary>
+    private void TerminateRoundIfPossible()
+    {
+        // Warmup'in kendi dongusu var: orada round bitirmek yerine arenalar
+        // nabizdan yeniden kuruluyor. Motorun warmup round'unu bitirmek,
+        // warmup'i erken sonlandirip maci baslatirdi.
+        if (_roundEnding || InWarmup)
+            return;
+
+        if (!_arenas.Any(a => a.HasPlayers) || _arenas.Any(a => a.IsFighting))
+            return;
+
+        if (GameRules is not { } gameRules)
+            return;
+
+        _roundEnding = true;
+
+        var assigned = _arenas.SelectMany(a => a.Players).Where(p => p.IsValid).ToList();
+
+        int terrorists = assigned.Count(p => IsAliveOn(p, CsTeam.Terrorist));
+        int counterTerrorists = assigned.Count(p => IsAliveOn(p, CsTeam.CounterTerrorist));
+
+        // Motor bir kazanan takim istiyor. Coklu arenada bunun karsiligi yok --
+        // her arenanin kendi kazanani var -- o yuzden ayakta kalan sayisina
+        // bakiyoruz. Bu deger yalnizca skor tablosunun ust satirini etkiliyor;
+        // ladder ve istatistik arena sonuclarindan geliyor.
+        var reason =
+            terrorists > counterTerrorists ? RoundEndReason.TerroristsWin :
+            counterTerrorists > terrorists ? RoundEndReason.CTsWin :
+            RoundEndReason.RoundDraw;
+
+        Server.NextWorldUpdate(() =>
+        {
+            try
+            {
+                gameRules.TerminateRound(1.0f, reason);
+            }
+            catch (Exception ex)
+            {
+                // Bayragi geri aliyoruz: bitirme basarisiz olduysa bir sonraki
+                // olumde tekrar denenmeli, yoksa round gercekten kilitlenir.
+                _roundEnding = false;
+                Logger.LogError("Round bitirilemedi: {0}", ex.Message);
+            }
+        });
+    }
+
+    private static bool IsAliveOn(ArenaPlayer player, CsTeam team) =>
+        player.Controller.Team == team && player.Controller.PawnIsAlive;
+
+    // ---- nabiz ------------------------------------------------------------
+
+    /// <summary>
+    /// Iki saniyede bir calisir: warmup karari, bot temizligi ve warmup
+    /// icindeki arena dongusu.
+    /// </summary>
+    private void Heartbeat()
+    {
+        // Zamanlayici geri cagrisinda atilan istisna CounterStrikeSharp
+        // tarafindan yutuluyor ve zamanlayici sessizce olebiliyor. Bunun
+        // bedeli buyuk: warmup bir daha hic degerlendirilmez ve sunucu
+        // sonsuza kadar isinmada kalir.
+        try
+        {
+            HeartbeatCore();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Nabiz hatasi: {0}\n{1}", ex.Message, ex.StackTrace);
+        }
+    }
+
+    private void HeartbeatCore()
+    {
+        _bots.Enforce();
+
+        // Kayit warmup kararinin girdisi, dolayisiyla once tazeleniyor.
+        //
+        // Round basini beklemek burada calismiyor: sonsuz warmup'ta round
+        // basi diye bir an yok. Baglanma olayi bir sebeple kacirilirsa --
+        // harita gecisinde oluyor -- kayit bos kalir, aktif oyuncu sayisi
+        // sifir gorunur ve sunucuda oyuncular varken sonsuza kadar isinmada
+        // takilir.
+        SyncPlayers(retryProfiles: false);
+
+        bool inWarmup = InWarmup;
+        _warmup.Evaluate(ActivePlayerCount, inWarmup);
+
+        if (!inWarmup || !EnsureArenas())
+            return;
+
+        // Warmup'ta round_prestart tekrarlamiyor: motor warmup'i tek bir uzun
+        // round olarak isletiyor ve oyunculari kendiliginden yeniden
+        // doguruyor. Yeni turlari bu yuzden biz suruyoruz -- aksi halde
+        // warmup'ta yapilan tek atama sonsuza kadar duruyor ve ilk kavga
+        // bittikten sonra kimse yeni rakip bulamiyor.
+        if (WarmupNeedsNewRound())
+            AdvanceRound();
+    }
+
+    /// <summary>
+    /// Warmup'ta yeni bir tur kurulmali mi.
+    /// </summary>
+    private bool WarmupNeedsNewRound()
+    {
+        var active = _arenas.Where(a => a.HasPlayers).ToList();
+
+        // Hic atama yoksa ve oynayacak biri varsa: ilk turu kur.
+        if (active.Count == 0)
+            return _players.Humans.Any(p => !p.IsAfk);
+
+        // Bos yer varken bekleyen biri varsa hemen yeni tur.
+        //
+        // Kavgalarin bitmesini beklemek burada yetmiyor: sonsuz warmup'ta tek
+        // oyuncu rakipsizdir, hic olmez ve hicbir sonuc uretmez -- ikinci
+        // oyuncu geldiginde onu arenaya sokacak an kendiliginden asla gelmez.
+        bool hasFreeSlot = _arenas.Any(
+            a => a.SideA is not { IsValid: true } || a.SideB is not { IsValid: true });
+
+        if (hasFreeSlot && _waiting.Any(p => p.IsValid && !p.IsAfk))
+            return true;
+
+        // Normal durum: en az bir kavga sonuclandi ve devam eden kavga kalmadi.
+        //
+        // "Bitmis kavga var mi" sartinin varligi onemli. Yalnizca "devam eden
+        // kavga yok" demek, rakipsiz oyuncunun arenasini daima bitmis
+        // sayacagi icin tek oyuncu varken her iki saniyede bir yeniden dizilim
+        // yapardi: oyuncu surekli isinlanir, her seferinde yeni bir "rakip
+        // yok" mesaji alir ve sunucu isinmayi bir turlu birakmazdi.
+        bool anyResolved = active.Any(a => a.LastResult.Outcome != ArenaOutcome.Empty);
+        bool stillFighting = active.Any(a => a.IsFighting);
+
+        return anyResolved && !stillFighting;
     }
 }
 

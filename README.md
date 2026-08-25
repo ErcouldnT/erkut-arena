@@ -43,9 +43,26 @@ Yalnızca doğuş noktalarına bakan bir tespit, teleport tabanlı haritalarda *
 arena** görür ve mod sessizce çalışmaz. Bu yüzden önce teleport hedeflerine
 bakılır.
 
-Eşleştirme en yakın komşu ilkesine dayanır: her nokta kendisine en yakın
-eşleşmemiş noktayla bir arena oluşturur. Arena haritaları bu varsayıma göre
-tasarlanır — arena içi mesafe, arenalar arası mesafeden küçüktür.
+**Eşleştirme takımlar arası yapılır**: bir arena bir T noktası ile bir CT
+noktasından oluşur. Bütün T–CT çiftleri mesafeye göre sıralanır ve en kısadan
+başlanarak, iki ucu da boş olan çiftler alınır.
+
+Ölçüt "en yakın komşu" değil **karşıtlık**, çünkü komşu arenaların aynı taraf
+noktaları çoğu zaman bir arenanın karşılıklı iki tarafından daha yakındır. Tüm
+noktaları tek listeye koyup en yakın komşuyla eşleştiren bir kural bu yüzden
+düzenli olarak iki T doğuşunu birbirine bağlar — iki oyuncu aynı "arenaya"
+atanır ama biri 3. arenanın, diğeri 4. arenanın T tarafında belirir. Kimse
+kimseyi göremez, hiçbir arena sonuç üretmez ve round kilitlenir.
+
+Teleport tabanlı haritalarda hedeflerin takımı yoktur; orada yakınlık tek
+ölçüttür, ama eşleştirme yine **global** çalışır: önce sunucudaki en kısa çift
+bağlanır, liste sırası sonucu etkilemez.
+
+Son adımda **aynı odaya düşen fazla çiftler elenir.** Birçok harita her arenaya
+taraf başına birden fazla doğuş noktası koyar; her çifti ayrı arena saymak
+ikisinin aynı fiziksel arenaya düşmesi ve dört oyuncunun tek odada buluşması
+demektir. Ölçek olarak arenanın kendi boyu kullanılır — sabit bir mesafe eşiği
+haritadan haritaya tutmaz.
 
 ### Ladder
 
@@ -58,7 +75,7 @@ Her round sonunda:
 2. Kazananlar ve kaybedenler, arena sırası korunarak iki listeye ayrılır.
 3. İki liste iç içe geçirilir: kazanan, kaybeden, kazanan, kaybeden…
 4. Bekleyenler (yeni gelenler, AFK'dan dönenler) kuyruğun sonuna eklenir.
-5. Botlar gerçek oyunculardan sonraya itilir — üst arenalar insanların olur.
+5. AFK oyuncular sıralamadan çıkarılıp kuyruğa alınır ve izleyiciye taşınır.
 
 İç içe geçirme merdiveni oluşturur: N. arenanın kazananı, N-1. arenanın
 kaybedeniyle eşleşir. Kazandın, bir basamak yukarı. Kaybettin, bir basamak
@@ -77,17 +94,90 @@ Rakipsiz roundun varsayılan olarak galibiyet sayılmamasının sebebi: boş
 sunucudaki tek oyuncu hiç kimseyle karşılaşmadan her round yükselir ve ladder
 anlamını yitirir.
 
+### Kuyruk: kim ne zaman düşer
+
+Sıralama her round baştan kurulur, dolayısıyla "kuyruktan çıkarma" diye ayrı bir
+işlem yok — bir oyuncu ya o roundun sıralamasına girer ya da girmez.
+
+| Olay | Ne olur |
+|---|---|
+| Oyuncu ayrılır | Kaydı silinir, `IsValid` false olur. Sıralama kurulurken elenir, bekleme kuyruğundaki girişi ilk tazelemede atılır. Rakibi o roundu **rakipsiz** bitirir. |
+| Oyuncu `!afk` yazar | İzleyiciye alınır, arenadaysa o kavgayı **kaybetmiş sayılır** (rakip galip), bekleme kuyruğuna girer. |
+| Oyuncu izleyiciye geçer | `!afk` ile aynı yoldan geçer — ayrım yapılmaz. |
+| Oyuncu `!afk` ile döner | Bekleme kuyruğuna eklenir, sırası gelince arena ataması onu izleyiciden alıp doğru takıma koyar. |
+| Arenaya sığmayan oyuncu | Bekleme kuyruğuna alınıp izleyiciye taşınır — **AFK sayılmaz**, bir sonraki round tekrar sıraya girer. |
+| AFK oyuncu round ortasında sıralamaya düşerse | `BenchAfk` onu sıralamadan çıkarıp kuyruğa geri koyar; rakibi hareketsiz bir hedefle karşılaşmaz. |
+
+AFK oyuncu ayrılan oyuncudan farklı olarak **kuyrukta kalır**: bağlantısı
+duruyor, sadece masada değil. Ayrılan oyuncunun yeri ise kaydedilir
+(`ladder.persist-placement`) ve TTL içinde dönerse geri verilir.
+
+### Boş sunucu ve hibernasyon
+
+Son oyuncu çıktığında sunucu uyku moduna geçer; bu doğru davranış ve eklenti
+buna karışmaz. Karıştığı tek şey, uyanan sunucunun **doğru durumda** olması.
+
+Warmup convar'ları normalde yalnızca durum değiştiğinde yazılır. Buna ek olarak,
+eklenti "sonsuz warmup'tayım" derken motor warmup'ta değilse komutlar yeniden
+yazılır. Bu ikinci şart hibernasyon için var: son oyuncu çıkarken kuyruğa
+verilen komutların işleneceği garanti değil, ve yalnızca kendi durumuna güvenen
+bir kontrol, maçın ortasında uyumuş bir sunucuyu hiçbir zaman düzeltemezdi —
+uyanan sunucuya giren ilk oyuncu yarım kalmış bir maçın ortasına düşerdi.
+Tekrar yazmak zararsız, çünkü sayaç zaten dondurulmuş durumda.
+
+Duyuru yalnızca gerçek geçişlerde yapılır; tekrar denemeye bağlansaydı sohbete
+iki saniyede bir aynı satır düşerdi.
+
+### Round bitişi
+
+Motorun round bitiş koşulu bir takımın tümüyle elenmesidir. Çoklu arenada bu
+neredeyse hiç olmaz: 1. arenayı T tarafı, 2. arenayı CT tarafı kazandığında her
+iki takımda da hayatta oyuncu kalır. Kavgaları saniyeler içinde biten oyuncular
+round süresi dolana kadar boş bekler — dışarıdan bakıldığında sunucu donmuş
+görünür.
+
+Bu yüzden round'u eklenti bitirir: **devam eden kavga kalmadığı anda.** Tek
+oyuncusu olan arena beklenmez, çünkü rakipsiz oyuncu hiç ölmez ve hiçbir zaman
+sonuç üretmez.
+
+### Warmup
+
+Warmup'ın uzunluğunu oyuncu sayısı belirler:
+
+| Aktif oyuncu | Davranış |
+|---|---|
+| 0–1 | **Sonsuz warmup** — sayaç durdurulur, maç başlamaz |
+| 2+ | **5 dakikalık geri sayım**, ardından maç başlar |
+
+Tek oyuncunun oynayacak kimsesi yoktur. Maçı o durumda başlatmak ladder'ı boş
+sonuçlarla ilerletir, skor tablosunu anlamsızca şişirir ve ikinci oyuncu
+geldiğinde onu yarısı oynanmış bir maçın ortasına bırakır.
+
+Sonsuzluk "çok uzun süre" ile değil **durdurulmuş sayaç** ile sağlanır
+(`mp_warmup_pausetimer`): `mp_warmuptime`'a devasa bir değer yazmak işe yaramaz,
+çünkü ikinci oyuncu geldiğinde süreyi kısaltmak için warmup'ı yeniden başlatmak
+gerekir ve motor o noktada geçmiş süreyi korur.
+
+**Warmup, klasik 1v1 çoklu arenanın aynısıdır.** Arena eşleştirmesi, ışınlama,
+teçhizat, ladder ve rütbeler warmup'ta da aynı koddan geçer — oyuncular
+ısınırken oynadıkları şeyin aynısını maçta bulur. Warmup'ta atlanan tek şey
+defter tutmaktır: skor, kalıcı istatistik ve maç bitiş eşiği.
+
+Warmup'ta `round_prestart` tekrarlamaz; motor warmup'ı tek uzun bir round olarak
+işletir. Yeni turları bu yüzden eklenti sürer — iki saniyede bir çalışan bir
+nabız, bütün kavgalar bittiğinde yeni bir tur kurar.
+
 ### Botlar
 
-Tek bir kural: **gerçek oyuncu sayısı tekse bir bot, çiftse hiç bot.**
+**Bu sunucuda bot yoktur.** `bot_quota` sıfırlanır, `bot_quota_mode normal` ve
+`bot_join_after_player 0` yazılır, sunucuda kalan botlar atılır.
 
-Boş sunucuya giren ilk kişi de "tek" sayıldığı için karşısında bot bulur;
-ikinci gerçek oyuncu gelince bot çekilir. AFK oyuncular sayıma girmez, çünkü
-arena yeri tutmazlar.
+Kotayı bir kez sıfırlamak yetmez: `gamemode_casual.cfg` gibi oyun modu
+configleri harita başında ve her maç yeniden başlatıldığında çalışıp kotayı
+kendi değerine geri çeker. Nabız her turunda sunucuda bot olup olmadığına bakar;
+varsa kotayı yeniden yazar ve botları atar.
 
-Botlar varsayılan olarak **uzman** seviyededir. Zorluk harita başına bir kez ve
-bot doğmadan önce uygulanır — CS2'de bot zorluğu doğduğu anda sabitlenir,
-sonradan `bot_difficulty` değiştirmek mevcut botu etkilemez.
+Tek oyuncu kaldığında çözüm bot değil, sonsuz warmup'tır.
 
 ### Round türleri ve silahlar
 
@@ -96,19 +186,40 @@ doğrudan yüzde olarak okunur:
 
 | Round | % | Round | % |
 |---|---:|---|---:|
-| Tüfek | 35 | SMG | 10 |
-| Tabanca | 15 | Scout | 8 |
-| Deagle | 10 | Pompalı | 5 |
+| Tüfek | 40 | SMG | 10 |
+| Tabanca | 14 | Scout | 6 |
+| Deagle | 8 | Pompalı | 5 |
 | AWP | 10 | Bıçak | 5 |
 | | | LMG | 2 |
 
-Eşit dağıtım bıçak roundunu tüfek kadar sık getiriyordu ve sunucunun temposunu
-dağıtıyordu. Ağırlıklar `src/Rounds/RoundType.cs` içinde tek yerde.
+Eşit dağıtım bıçak roundunu tüfek kadar sık getiriyor ve sunucunun temposunu
+dağıtıyordu. Ağırlıklar yapılandırmadan değiştirilebilir (`rounds.weights`).
+
+**Tur sunucu geneli seçilir.** Bir roundda bütün arenalar aynı türü oynar, yani
+tüfek roundu tüm sunucuda aynı anda gelir ve üst üste tekrarlayabilir. Arena
+başına ayrı zar atmak ağırlıkları görünmez kılıyordu: 16 arena aynı anda her
+türü birden gösterdiğinde sonuç, ağırlıklar doğru çalışsa bile "hep rastgele"
+gibi okunuyor. Tercihi bu türü kapatmış oyuncuların olduğu arena kendi
+kesişiminden seçmeye devam eder — sunucu geneli bir varsayılan, zorlama değil.
+`rounds.server-wide` ile kapatılabilir.
+
+Her round için seçilen tür ve ağırlığı log'a yazılır; dağılımı doğrulamanın tek
+güvenilir yolu budur:
+
+```
+Round turu: rifle (agirlik 40/100).
+```
 
 **Silah seçimi:** oyuncu `!guns` ile favorisini seçtiyse o gelir. Seçmediyse o
 turun seçenekleri arasından **rastgele** biri gelir — tercih belirtmemek
 "farketmez" demek, "hep aynı olsun" değil. Tabanca roundunda on farklı tabanca
 dolaşımdadır.
+
+Seçim round başında **bir kez** yapılır. Teçhizat bir round içinde birden fazla
+kez verilir (round başı, doğuş olayı ve ondan sonraki emniyet geçişi); zar orada
+atıldığında her geçişte yeniden atılıyordu ve oyuncu AK ile doğup bir kare sonra
+elinde Famas buluyordu. Dışarıdan bakıldığında bunun adı "ağırlıklar çalışmıyor,
+silah hep rastgele geliyor".
 
 ### MVP yıldızı
 
@@ -360,13 +471,30 @@ Tablolar ilk açılışta kendiliğinden oluşur:
 | `count-bot-fights` | `false` | Bot maçları sayılsın mı |
 | `leaderboard-size` | `10` | `!top` kaç kişi göstersin |
 
-### bots
+> **Yükseltme notu:** `bots` bölümü kaldırıldı, yerine `warmup` ve `rounds`
+> geldi. Mevcut `ErkutArena.json` dosyanızda bu bölümler yoksa varsayılanlar
+> kullanılır; dosyada görmek isterseniz silin, eklenti yeniden oluşturur. Eski
+> `bots` bölümü yok sayılır.
+
+### warmup
 
 | Ayar | Varsayılan | Açıklama |
 |---|---|---|
-| `enabled` | `true` | Bot yönetimi açık mı |
-| `difficulty` | `3` | 0=kolay 1=normal 2=zor 3=uzman |
-| `manage-during-warmup` | `false` | Warmup'ta bot yönetimi çalışsın mı |
+| `minimum-players` | `2` | Maçın başlaması için gereken en az oyuncu (altında sonsuz warmup) |
+| `countdown-seconds` | `300` | Yeterli oyuncu toplandığında çalışan geri sayım |
+
+### rounds
+
+| Ayar | Varsayılan | Açıklama |
+|---|---|---|
+| `server-wide` | `true` | Bir roundda bütün arenalar aynı türü mü oynasın |
+| `weights` | tablo | Round türü → seçilme ağırlığı |
+
+`weights` anahtarları dil dosyasındaki `round.` önekinden sonraki adlardır:
+`rifle`, `pistol`, `deagle`, `awp`, `scout`, `smg`, `shotgun`, `lmg`, `knife`.
+Tanınmayan bir ad sessizce yutulmaz, log'a uyarı olarak yazılır.
+
+> Bot ayarı yoktur: sunucuda bot çalışmaz, kota her nabızda sıfırda tutulur.
 
 ### match
 
@@ -380,6 +508,10 @@ Tablolar ilk açılışta kendiliğinden oluşur:
 Her komut için birden fazla ad tanımlanabilir. Varsayılanlar Türkçe
 karşılıklarını da içerir.
 
+`gun-aliases` hızlı silah komutlarına ek ad verir (`rifle` → `tufek`). Komutun
+kendi adı katalogdan gelir, buradakiler onun yanında çalışır — böylece kataloğa
+yeni bir tür eklendiğinde komut çeviri beklemeden var olur.
+
 ---
 
 ## Komutlar
@@ -392,6 +524,46 @@ karşılıklarını da içerir.
 | `!stats` | `!rank`, `!istatistik` | Kendi istatistiklerin |
 | `!guns` | `!gunpref`, `!silah` | Silah tercihleri menüsü |
 | `!rounds` | `!roundpref`, `!round` | Round türü tercihleri menüsü |
+
+### Hızlı silah seçimi
+
+Menü on satırlık bir liste basıp numara tuşlatıyor; ne istediğini bilen biri
+için bu tek satır yazmaktan çok daha yavaş — üstelik oyunun ortasında yapılıyor.
+Seçim sunan her round türünün kendi komutu var:
+
+| Komut | Alternatif | Silahlar |
+|---|---|---|
+| `!rifle <silah>` | `!tufek` | AK47, M4A1-S, M4A4, Galil, Famas, AUG, SG553 |
+| `!pistol <silah>` | `!tabanca` | USP-S, Glock, P250, FiveSeven, Tec9, CZ75, P2000, Elite, Deagle, Revolver |
+| `!smg <silah>` | `!hafif` | MP9, MP7, MP5SD, UMP45, P90, Mac10, Bizon |
+| `!shotgun <silah>` | `!pompali` | Nova, XM1014, MAG7, SawedOff |
+| `!lmg <silah>` | `!agir` | M249, Negev |
+
+```
+!rifle m4a4      → tüfek roundunda M4A4
+!pistol usp      → tabanca roundunda USP-S
+!smg mp5         → SMG roundunda MP5SD
+!rifle           → silahları ve mevcut tercihini listeler
+!rifle random    → tercihi siler, yine rastgele gelir
+```
+
+Eşleştirme bağışlayıcı: `usp` → USP-S, `ak` → AK47, `cz-75` → CZ75,
+`sawed off` → SawedOff. Birden fazla silaha uyan bir yazı (`!rifle m4` →
+M4A1-S, M4A4) seçimi oyuncuya bırakır. Tercih **bir sonraki rounddan** itibaren
+geçerlidir; oyuncunun elindeki silahı kavganın ortasında değiştirmek olmaz.
+
+> Not: `CsItem` enum'unda M4A4'ün adı `M4A1`, CZ75'inki `CZ`, P2000'inki
+> `HKP2000`. Hem menü hem komut kendi ad tablosunu kullanır
+> (`src/Rounds/WeaponNames.cs`) — aksi halde menü yan yana ayırt edilemeyen
+> "M4A1S" ve "M4A1" gösteriyor, `!rifle m4a4` ise hiçbir şey bulamıyordu.
+> Veritabanına yazılan ad enum adı olmaya devam eder.
+
+### Karşılama
+
+Sunucuya giren oyuncuya birkaç saniye sonra modun ne olduğunu ve geçerli
+komutları anlatan dört satırlık bir metin gösterilir. Gecikme kasıtlı: bağlanma
+anındaki sohbet motorun kendi duyurularıyla dolu ve oraya yazılan metin
+okunmadan yukarı kayıyor. Komut adları yapılandırmadan okunur, metne gömülmez.
 
 ---
 
@@ -471,20 +643,41 @@ olursa yukarıdaki game over tuzağına düşersiniz.
 
 ### Uzun warmup'ta ping patlaması ve donmalar
 
-Warmup sırasında oyuncular sürekli yeniden doğar. Her doğuşta bot kotasını
-yeniden hesaplayan bir mantık, uzun warmup'ta yarım saniyelik kare
-kilitlenmelerine yol açar. `bots.manage-during-warmup` varsayılan olarak
-kapalıdır; açmayın.
+Warmup sırasında oyuncular sürekli yeniden doğar. Warmup mantığını **doğuş
+olayından** süren bir kurulum, uzun warmup'ta yarım saniyelik kare
+kilitlenmelerine yol açar: her doğuş bütün hesabı baştan yaptırır ve yük oyuncu
+sayısıyla birlikte katlanır.
 
-### Botlar aptal davranıyor
+Eklenti bu işleri iki saniyede bir çalışan sabit aralıklı bir nabızdan sürer;
+yük doğuş sıklığından bağımsızdır. Warmup convar'ları da yalnızca durum
+**değiştiğinde** yazılır — her nabızda `mp_warmup_start` yazmak warmup'ı sonsuza
+kadar baştan başlatırdı.
 
-İki ayrı sebep olabilir:
+### Sunucuda bot beliriyor
 
-1. **Bot warmup sırasında düşük zorlukla doğdu.** CS2'de zorluk doğuş anında
-   sabitlenir. `bot_kick` ile atın, yenisi doğru seviyede doğar.
-2. **Haritanın nav mesh'i bozuk.** Log'da `CNavGenParams ... Please re-export
-   the map` görürseniz bot yol bulamaz. Bu haritanın kusurudur; zorluk ayarı
-   düzeltmez.
+`gamemode_casual.cfg` / `gamemode_competitive.cfg` gibi oyun modu configleri
+harita başında ve her maç yeniden başlatıldığında çalışıp `bot_quota`'yı kendi
+değerine geri çeker. Kotayı bir kez sıfırlamak bu yüzden yetmez.
+
+Eklenti nabız başına sunucuda bot olup olmadığına bakar; varsa kotayı yeniden
+yazar ve `bot_kick` uygular. Log'da şunu görürsünüz:
+
+```
+2 bot atildi.
+```
+
+Bu satır tekrar tekrar çıkıyorsa bir config kotayı sürekli geri yazıyordur;
+`autoexec.cfg` veya `server.cfg` içindeki `bot_quota` satırlarını temizleyin.
+
+### Round bitmiyor, herkes boş bekliyor
+
+Motorun round bitiş koşulu bir takımın tümüyle elenmesidir ve çoklu arenada bu
+neredeyse hiç gerçekleşmez. Eklenti round'u devam eden kavga kalmadığı anda
+kendisi bitirir.
+
+Hâlâ bekleniyorsa arenalar yanlış eşleşmiş olabilir: oyuncular birbirini
+göremediği için hiçbir arena sonuç üretmez. Aşağıdaki "Oyuncular aynı arenaya
+atanıyor ama farklı yerlerde beliriyor" bölümüne bakın.
 
 ### Oyuncular sunucuya giremiyor, sonsuz bağlanma döngüsü
 
@@ -510,8 +703,6 @@ Belirti "bir kere eşleşiyoruz sonra bozuluyor" şeklindedir. Eklenti bu yüzde
 round işleyicilerini `try/catch` içine alıp istisnayı loglar — `Round basi
 hatasi` satırını arayın.
 
-Bilinen bir tuzak: botların SteamID'si yoktur, dolayısıyla onlar için
-`Localizer.ForPlayer` çağırmak istisna atar.
 
 ### Arena bulunamıyor
 
@@ -541,6 +732,31 @@ haritada yüzlerce doğuş noktası olur. Motor bunlardan rastgele birini seçer
 
 Log satırı kaç nokta silindiğini söyler; sayı her açılışta sabit kalmalıdır.
 
+### Oyuncular aynı arenaya atanıyor ama farklı yerlerde beliriyor
+
+Belirti: sohbette ikisi de "Arena 3" görür, ama haritanın ayrı köşelerinde
+doğarlar. Kimse kimseyi vuramaz, hiçbir arena sonuç üretmez ve round kilitlenir.
+
+Sebep neredeyse her zaman eşleştirmedir. Bir arena bir **T** noktası ile bir
+**CT** noktasından oluşmalıdır; bütün noktaları tek listeye koyup en yakın
+komşuyla eşleştiren bir kural düzenli olarak iki T doğuşunu birbirine bağlar ve
+sonuç tam olarak bu tablodur — atama doğru, konumlar yanlış.
+
+Log satırını kontrol edin:
+
+```
+am_dust2: 16 arena kuruldu (16 T + 16 CT dogus noktasi).
+Eslestirme olcumu -- arena ici: min 928 ort 928 max 928 | arenalar arasi: min 8512
+```
+
+Kaynak satırında `T + CT` yazıyorsa eşleştirme takımlar arası yapılmıştır. Arena
+içi mesafe arenalar arasından büyükse harita eşleştirme varsayımına uymuyor
+demektir ve uyarı basılır.
+
+`ust uste binen cift birakildi` ibaresi, aynı odaya düşen fazla doğuş
+çiftlerinin elendiğini söyler — bu beklenen bir davranıştır, arena sayısının
+haritanın gerçek arena sayısına oturması demektir.
+
 ---
 
 ## Mimari
@@ -552,15 +768,25 @@ src/
   Arena/
     ArenaDetector.cs       haritadan arenaları çıkarır
     Arena.cs               tek arena: iki taraf, bir round, sonuç
+    ArenaSeating.cs        takım, ışınlama, teçhizat, skor tablosu
     ArenaLadder.cs         merdiven mantığı — saf, motor çağrısı yok
   Players/
     ArenaPlayer.cs         oyuncunun arena durumu
     PlayerRegistry.cs      bağlı oyuncular
-  Rounds/RoundType.cs      round türleri ve katalog
-  Bots/BotManager.cs       bot sayısı ve zorluğu
-  Stats/StatsTracker.cs    kill/ölüm/round toplama, bot filtresi
-  Match/MatchWatcher.cs    skor limiti
-  Commands/ArenaCommands.cs sohbet komutları
+    AfkService.cs          AFK geçişinin tek sahibi
+    TeamChanges.cs         takım değişimi olayları
+  Rounds/
+    RoundType.cs           round türleri, ağırlıklar ve katalog
+    WeaponNames.cs         silahların gösterilen adları
+  Bots/BotGuard.cs         sunucuyu botsuz tutar
+  Stats/StatsTracker.cs    kill/ölüm/round toplama
+  Match/
+    MatchWatcher.cs        skor limiti
+    WarmupDirector.cs      oyuncu sayısına göre warmup
+  Commands/
+    ArenaCommands.cs       sohbet komutları
+    QuickGunCommands.cs    !rifle ak47 gibi hızlı seçim
+    PreferencesMenu.cs     !guns ve !rounds menüleri
   Localization/Chat.cs     oyuncu başına metin
   Data/ArenaDatabase.cs    MariaDB erişimi
 ```
@@ -578,12 +804,14 @@ kendi hatasını yutar ve loglar.
 
 - Arena tespiti, arena içi mesafenin arenalar arası mesafeden küçük olduğu
   varsayımına dayanır. Bu kurala uymayan haritalarda eşleştirme yanlış olur.
+- Arena başına taraf başına birden fazla doğuş noktası olan haritalarda fazla
+  çiftler elenir; o arenalar 1v1 kalır, NvN desteklenmez.
 - Takım tabanlı round türleri (2v2, 3v3) yok.
 - Harita rotasyonu yok; tek harita üzerinde çalışır.
 - Ülke→dil eşlemesi yalnızca çevirisi bulunan diller için tanımlıdır; listede
   olmayan ülkeler sunucu diline düşer.
 - `EventRoundEnd` bu modda tetiklenmediği için round sonuçları ölüm
-  olaylarından türetilir.
+  olaylarından türetilir; round'u eklenti sonlandırır.
 
 ---
 

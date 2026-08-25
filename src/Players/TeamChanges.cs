@@ -1,6 +1,5 @@
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
-using ErkutArena.Localization;
 
 namespace ErkutArena.Players;
 
@@ -18,8 +17,14 @@ namespace ErkutArena.Players;
 /// IZLEYICI = AFK. Oyuncu takim menusunden izleyiciye gecerse arena yerini
 /// birakmis demektir. Bunu AFK olarak isaretlemezsek ladder onu hala oynuyor
 /// sanip arena ayirmaya devam eder ve rakibi her round rakipsiz kalir.
+/// Tersi de gecerli: izleyiciden oyuna donen oyuncu kuyruga geri aliniyor.
+///
+/// EKLENTININ KENDI TAKIM DEGISIMLERI SAYILMAZ. Ayni olay hem oyuncunun
+/// takim menusunden hem de bizim ChangeTeam cagrimizdan geliyor; ikisini
+/// ayirmadan once kuyruga dusen her oyuncu AFK isaretleniyor ve bir daha
+/// arenaya atanmiyordu.
 /// </summary>
-public sealed class TeamChanges(PlayerRegistry players, Chat chat, string afkCommand)
+public sealed class TeamChanges(PlayerRegistry players, AfkService afk)
 {
     /// <summary>
     /// Takim degisikligi olayini isler.
@@ -34,22 +39,22 @@ public sealed class TeamChanges(PlayerRegistry players, Chat chat, string afkCom
         if (player is null)
             return HookResult.Changed;
 
+        // Eklentinin kendi tasimasi: arenaya oturtma, kuyruga dusurme, !afk.
+        // Bunlari oyuncunun kendi karari gibi okumak yanlis sonuc uretir.
+        if (player.TeamChangeByPlugin)
+            return HookResult.Changed;
+
         // Oyun ici takimlar arasi gecis (T <-> CT) bizim atamamiz; dokunmuyoruz.
         if (oldTeam > CsTeam.Spectator && newTeam > CsTeam.Spectator)
             return HookResult.Changed;
 
-        // Oyundan izleyiciye: oyuncu masadan kalkti.
-        if (oldTeam > CsTeam.Spectator && newTeam == CsTeam.Spectator && !player.IsAfk)
-        {
-            player.IsAfk = true;
-            chat.Send(player, "afk.enabled", afkCommand);
-        }
-        // Izleyiciden oyuna: geri dondu.
-        else if (oldTeam == CsTeam.Spectator && newTeam > CsTeam.Spectator && player.IsAfk)
-        {
-            player.IsAfk = false;
-            chat.Send(player, "afk.disabled");
-        }
+        // Oyundan izleyiciye: oyuncu masadan kalkti -- AFK.
+        if (oldTeam > CsTeam.Spectator && newTeam == CsTeam.Spectator)
+            afk.Set(player, true, alreadyMoved: true);
+
+        // Izleyiciden oyuna: geri dondu, kuyruga alinir.
+        else if (oldTeam == CsTeam.Spectator && newTeam > CsTeam.Spectator)
+            afk.Set(player, false, alreadyMoved: true);
 
         return HookResult.Changed;
     }

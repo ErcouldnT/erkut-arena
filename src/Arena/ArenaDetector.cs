@@ -28,6 +28,21 @@ public sealed record SpawnPair(Vector SideA, QAngle AngleA, Vector SideB, QAngle
 /// onlarin yerine gercek dogus noktasi varliklari yaratiliyor. Boylece motor
 /// oyuncuyu zaten dogru yerde doguruyor ve isinlama yalnizca emniyet kemeri
 /// olarak kaliyor.
+///
+/// ESLESTIRME TAKIMLAR ARASI YAPILIR, "en yakin komsu" ile degil.
+///
+/// Ilk surum butun dogus noktalarini tek bir listeye koyup her noktayi kendine
+/// en yakin esleşmemis noktayla eslestiriyordu. Klasik haritalarda bu duzenli
+/// olarak IKI T DOGUSUNU birbirine baglar: komsu arenalarin ayni taraf
+/// noktalari, bir arenanin karsilikli iki tarafindan cogu zaman daha yakindir.
+/// Sonucu tam olarak sikayet edilen davranistir -- iki oyuncu ayni "arenaya"
+/// atanir, biri 3. arenanin T tarafinda, digeri 4. arenanin T tarafinda
+/// belirir, birbirlerini goremezler, kimse kimseyi vuramaz ve hicbir arena
+/// sonuc uretmedigi icin round kilitlenir.
+///
+/// Dogru olcut yakinlik degil KARSITLIK: bir arena bir T noktasi ile bir CT
+/// noktasindan olusur. Eslestirme bu yuzden iki liste arasinda yapiliyor ve
+/// global olarak en kisa ciftlerden basliyor.
 /// </summary>
 public static class ArenaDetector
 {
@@ -48,7 +63,10 @@ public static class ArenaDetector
                 .Select(e => (Pos: Clone(e.AbsOrigin!), Ang: Clone(e.AbsRotation)))
                 .ToList();
 
-            var pairs = PairByProximity(points);
+            // Teleport hedeflerinin takimi yok -- hangisinin T hangisinin CT
+            // olacagini harita soylemiyor. Burada yakinlik tek olcut, ama
+            // eslestirme yine de GLOBAL: once sunucudaki en kisa cift baglanir.
+            var pairs = MergeOverlapping(PairWithin(points));
 
             int removed = RemoveAllSpawnPoints();
             ReplaceTeleportsWithSpawns(teleports, pairs);
@@ -56,8 +74,28 @@ public static class ArenaDetector
             return new Result(pairs, $"{teleports.Count} teleport hedefi, {removed} eski dogus noktasi silindi");
         }
 
-        var spawns = CollectSpawnPoints();
-        return new Result(PairByProximity(spawns), $"{spawns.Count} dogus noktasi");
+        var terrorists = CollectSpawnPoints("info_player_terrorist");
+        var counterTerrorists = CollectSpawnPoints("info_player_counterterrorist");
+
+        // Bir taraf tamamen bossa karsitlik kurulamaz; tek listeyi kendi
+        // icinde eslestirmekten baska secenek yok. Iyi bir sonuc degil ama
+        // hic arena kurmamaktan iyi ve durum log'a yansiyor.
+        if (terrorists.Count == 0 || counterTerrorists.Count == 0)
+        {
+            var all = terrorists.Concat(counterTerrorists).ToList();
+            return new Result(
+                MergeOverlapping(PairWithin(all)),
+                $"{all.Count} dogus noktasi (tek tarafli -- karsitlik kurulamadi)");
+        }
+
+        var crossed = PairAcross(terrorists, counterTerrorists);
+        var merged = MergeOverlapping(crossed);
+
+        string source = $"{terrorists.Count} T + {counterTerrorists.Count} CT dogus noktasi";
+        if (merged.Count != crossed.Count)
+            source += $", {crossed.Count - merged.Count} ust uste binen cift birakildi";
+
+        return new Result(merged, source);
     }
 
     /// <summary>
@@ -125,59 +163,153 @@ public static class ArenaDetector
         entity.DispatchSpawn();
     }
 
-    private static List<(Vector Pos, QAngle Ang)> CollectSpawnPoints()
+    private static List<(Vector Pos, QAngle Ang)> CollectSpawnPoints(string designerName)
     {
         var points = new List<(Vector, QAngle)>();
 
-        foreach (string name in new[] { "info_player_terrorist", "info_player_counterterrorist" })
+        foreach (var e in Utilities.FindAllEntitiesByDesignerName<SpawnPoint>(designerName))
         {
-            foreach (var e in Utilities.FindAllEntitiesByDesignerName<SpawnPoint>(name))
-            {
-                if (e.IsValid && e.AbsOrigin is not null)
-                    points.Add((Clone(e.AbsOrigin), Clone(e.AbsRotation)));
-            }
+            if (e.IsValid && e.AbsOrigin is not null)
+                points.Add((Clone(e.AbsOrigin), Clone(e.AbsRotation)));
         }
 
         return points;
     }
 
     /// <summary>
-    /// Noktalari en yakin komsulariyla eslestirir.
+    /// Bir T noktasini bir CT noktasiyla eslestirir; SideA daima T tarafidir.
     ///
-    /// Kaba kuvvet O(n^2): 32 nokta icin ~500 karsilastirma, harita basina bir
-    /// kez calisiyor. Daha akillisi gereksiz karmasiklik olurdu.
+    /// Global aclik gozlu eslestirme: butun T-CT ciftleri mesafeye gore
+    /// siralanir ve en kisadan baslanarak, iki ucu da bos olan ciftler
+    /// alinir. Liste sirasina gore ilerleyen aclik gozlu bir dongu yerine
+    /// bunu kullanmanin sebebi, sira etkisini yok etmesi: liste sirali
+    /// yontemde ilk noktanin kotu bir esi kapmasi, geri kalan butun
+    /// eslestirmeyi kaydiriyor.
+    ///
+    /// Maliyet O(n*m log(n*m)); 16 arenali bir haritada birkac yuz cift
+    /// demek ve harita basina bir kez calisiyor.
+    ///
+    /// SideA'nin T olmasi tesaduf degil: <see cref="ArenaSeating"/> A tarafini
+    /// terorist, B tarafini karsi-terorist yapiyor. Ayni hizalama sayesinde
+    /// motorun kendi dogurdugu nokta zaten dogru arenanin dogru tarafi oluyor
+    /// ve isinlama duzeltme degil, teyit haline geliyor.
     /// </summary>
-    private static List<SpawnPair> PairByProximity(List<(Vector Pos, QAngle Ang)> points)
+    private static List<SpawnPair> PairAcross(
+        List<(Vector Pos, QAngle Ang)> sideA, List<(Vector Pos, QAngle Ang)> sideB)
     {
+        var candidates = new List<(float Distance, int A, int B)>(sideA.Count * sideB.Count);
+
+        for (int i = 0; i < sideA.Count; i++)
+            for (int j = 0; j < sideB.Count; j++)
+                candidates.Add((DistanceSquared(sideA[i].Pos, sideB[j].Pos), i, j));
+
+        candidates.Sort((x, y) => x.Distance.CompareTo(y.Distance));
+
+        var usedA = new bool[sideA.Count];
+        var usedB = new bool[sideB.Count];
         var pairs = new List<SpawnPair>();
-        var unpaired = new List<(Vector Pos, QAngle Ang)>(points);
 
-        while (unpaired.Count >= 2)
+        foreach (var (_, a, b) in candidates)
         {
-            var current = unpaired[0];
-            unpaired.RemoveAt(0);
+            if (usedA[a] || usedB[b])
+                continue;
 
-            int bestIndex = 0;
-            float bestDistance = float.MaxValue;
+            usedA[a] = true;
+            usedB[b] = true;
 
-            for (int i = 0; i < unpaired.Count; i++)
-            {
-                float d = DistanceSquared(current.Pos, unpaired[i].Pos);
-                if (d < bestDistance)
-                {
-                    bestDistance = d;
-                    bestIndex = i;
-                }
-            }
-
-            var partner = unpaired[bestIndex];
-            unpaired.RemoveAt(bestIndex);
-
-            pairs.Add(new SpawnPair(current.Pos, current.Ang, partner.Pos, partner.Ang));
+            pairs.Add(new SpawnPair(sideA[a].Pos, sideA[a].Ang, sideB[b].Pos, sideB[b].Ang));
         }
 
         return pairs;
     }
+
+    /// <summary>
+    /// Tek bir listeyi kendi icinde eslestirir -- takim bilgisi olmadiginda.
+    ///
+    /// Yine global: butun ciftler mesafeye gore siralanip en kisadan
+    /// baslanarak aliniyor. Teleport haritalarinda bir arenanin iki hedefi
+    /// birbirine komsu arenalarin hedeflerinden daha yakin oldugu icin bu
+    /// dogru gruplari uretiyor.
+    /// </summary>
+    private static List<SpawnPair> PairWithin(List<(Vector Pos, QAngle Ang)> points)
+    {
+        var candidates = new List<(float Distance, int A, int B)>();
+
+        for (int i = 0; i < points.Count; i++)
+            for (int j = i + 1; j < points.Count; j++)
+                candidates.Add((DistanceSquared(points[i].Pos, points[j].Pos), i, j));
+
+        candidates.Sort((x, y) => x.Distance.CompareTo(y.Distance));
+
+        var used = new bool[points.Count];
+        var pairs = new List<SpawnPair>();
+
+        foreach (var (_, a, b) in candidates)
+        {
+            if (used[a] || used[b])
+                continue;
+
+            used[a] = true;
+            used[b] = true;
+
+            pairs.Add(new SpawnPair(points[a].Pos, points[a].Ang, points[b].Pos, points[b].Ang));
+        }
+
+        return pairs;
+    }
+
+    /// <summary>
+    /// Ayni fiziksel arenayi gosteren fazla ciftleri eler.
+    ///
+    /// Bir cok harita her arenaya taraf basina BIRDEN FAZLA dogus noktasi
+    /// koyuyor -- 16 arenali bir haritada 32 T ve 32 CT noktasi gormek olagan.
+    /// Her T-CT ciftini ayri bir arena saymak o durumda 32 arena uretiyor ve
+    /// bunlarin ikiser ikiser AYNI ODAYA dusmesi demek: dort oyuncu tek bir
+    /// arenada bulusuyor, herkes yanlis kisiyle karsilasiyor ve 1v1 kurgusu
+    /// dagiliyor.
+    ///
+    /// Olcek olarak arenanin KENDI boyu kullaniliyor: iki cift, tipik bir
+    /// arena boyunun dortte ucunden daha yakinsa ayni arenadir. Sabit bir
+    /// mesafe esigi haritadan haritaya tutmuyor -- kimi arena haritasi genis
+    /// odalar, kimi dar koridorlar kullaniyor.
+    ///
+    /// Ciftler mesafeye gore sirali geldigi icin once en derli toplu olan
+    /// tutuluyor; elenenler onun etrafindaki fazla noktalar oluyor.
+    /// </summary>
+    private static List<SpawnPair> MergeOverlapping(List<SpawnPair> pairs)
+    {
+        if (pairs.Count < 2)
+            return pairs;
+
+        var inside = pairs.Select(p => DistanceSquared(p.SideA, p.SideB)).Order().ToList();
+        float medianInside = MathF.Sqrt(inside[inside.Count / 2]);
+
+        // Sifir boylu arena olmaz; olcek cikmiyorsa eleme de yapilmamali.
+        if (medianInside <= 0)
+            return pairs;
+
+        float threshold = medianInside * 0.75f;
+        float thresholdSquared = threshold * threshold;
+
+        var kept = new List<SpawnPair>();
+        var centres = new List<Vector>();
+
+        foreach (var pair in pairs)
+        {
+            var centre = Midpoint(pair.SideA, pair.SideB);
+
+            if (centres.Any(c => DistanceSquared(c, centre) < thresholdSquared))
+                continue;
+
+            kept.Add(pair);
+            centres.Add(centre);
+        }
+
+        return kept;
+    }
+
+    private static Vector Midpoint(Vector a, Vector b) =>
+        new((a.X + b.X) / 2f, (a.Y + b.Y) / 2f, (a.Z + b.Z) / 2f);
 
     private static float DistanceSquared(Vector a, Vector b)
     {

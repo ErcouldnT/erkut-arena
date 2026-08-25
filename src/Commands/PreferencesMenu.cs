@@ -95,17 +95,23 @@ public sealed class PreferencesMenu(Chat chat, Action<ArenaPlayer> onChanged)
 
         foreach (var weapon in round.Choices)
         {
-            string weaponName = weapon.ToString();
-            bool selected = string.Equals(current, weaponName, StringComparison.OrdinalIgnoreCase);
+            // Gosterilen ad ile kaydedilen ad ayri: kayit Enum.TryParse ile
+            // geri okundugu icin enum adi olmak zorunda, ekranda ise silahin
+            // bilinen adi olmali. Ikisini ayni saymak menude "M4A1S" ve
+            // "M4A1" gibi ayirt edilemeyen iki satir uretiyordu.
+            string stored = WeaponNames.ToStored(weapon);
+            string shown = WeaponNames.Of(weapon);
+
+            bool selected = string.Equals(current, stored, StringComparison.OrdinalIgnoreCase);
 
             string label = chat.Text(
                 controller,
                 selected ? "menu.guns.selected" : "menu.guns.available",
-                weaponName);
+                shown);
 
             menu.AddMenuOption(label, (_, _) =>
             {
-                player.WeaponPreferences[round.Id] = weaponName;
+                player.WeaponPreferences[round.Id] = stored;
                 onChanged(player);
                 ShowGunsFor(player, round);
             });

@@ -24,8 +24,32 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
     /// </summary>
     public void Seat(Arena arena)
     {
+        ChooseWeapons(arena);
+
         Seat(arena, arena.SideA, CsTeam.Terrorist, isSideA: true);
         Seat(arena, arena.SideB, CsTeam.CounterTerrorist, isSideA: false);
+    }
+
+    /// <summary>
+    /// Bu roundun silahlarini secer -- round basina BIR KEZ.
+    ///
+    /// Secim techizat verilirken degil burada yapiliyor. Techizat bir round
+    /// icinde birden fazla kez veriliyor (round basi, dogus olayi ve dogus
+    /// olayindan sonraki emniyet gecisi) ve secim orada yapildiginda her
+    /// gecisde yeni bir zar atiliyordu: oyuncu AK ile doguyor, bir kare sonra
+    /// elinde Famas buluyordu. Disaridan bakildiginda bunun adi "agirliklar
+    /// calismiyor, silah hep rastgele geliyor".
+    /// </summary>
+    private static void ChooseWeapons(Arena arena)
+    {
+        if (arena.RoundType is not { } roundType)
+            return;
+
+        if (arena.SideA is not null)
+            arena.SideA.RoundWeapon = ResolveChoice(arena.SideA, roundType);
+
+        if (arena.SideB is not null)
+            arena.SideB.RoundWeapon = ResolveChoice(arena.SideB, roundType);
     }
 
     private void Seat(Arena arena, ArenaPlayer? player, CsTeam team, bool isSideA)
@@ -35,6 +59,19 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
 
         AssignTeam(player, team);
         UpdateScoreboard(player, arena);
+
+        // Zaten canli olan oyuncuyu hemen yerine koy.
+        //
+        // Canli oyuncularin yerlestirilmesi normalde round basi olayindan
+        // geliyor, ama WARMUP'TA ROUND BASI DIYE BIR AN YOK: motor warmup'i
+        // tek bir uzun round olarak isletiyor. Bu satir olmadan warmup'ta
+        // atanan oyuncu bir sonraki olumune kadar eski yerinde duruyor --
+        // cogu zaman baskasinin arenasinin icinde.
+        //
+        // Bir kare bekleniyor: takim atamasi motor tarafindan islenmeden
+        // isinlamak sessizce etkisiz kaliyor.
+        if (player.Controller.PawnIsAlive)
+            Server.NextFrame(() => PlaceAndEquip(player, arena));
 
         // Olu oyuncuyu yeniden dogur. Coklu arenada round tek bir olumle
         // bitmiyor -- 16 arena ayni anda oynuyor -- yani erken olen oyuncu
@@ -65,10 +102,17 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         if (player.Controller.Team == team)
             return;
 
+        // Bayrak, olay isleyicisine bu degisimin bizden geldigini soyluyor.
+        // Onsuz izleyiciden oyuna aldigimiz her oyuncu "geri dondu" diye
+        // islenip AFK durumu bozuluyor.
+        player.TeamChangeByPlugin = true;
+
         if (player.Controller.Team > CsTeam.Spectator)
             player.Controller.SwitchTeam(team);
         else
             player.Controller.ChangeTeam(team);
+
+        Server.NextFrame(() => player.TeamChangeByPlugin = false);
     }
 
     /// <summary>
@@ -160,7 +204,8 @@ public sealed class ArenaSeating(BasePlugin plugin, Localization.Chat chat, Func
         player.Controller.RemoveWeapons();
         player.Controller.GiveNamedItem(CsItem.Knife);
 
-        CsItem? chosen = ResolveChoice(player, roundType);
+        // Zar round basinda atildi; burada yalnizca sonucu okuyoruz.
+        CsItem? chosen = player.RoundWeapon;
 
         CsItem? primary = roundType.Primary is null ? null : chosen ?? roundType.Primary;
         CsItem? secondary = roundType.Primary is null ? chosen ?? roundType.Secondary : roundType.Secondary;

@@ -25,7 +25,8 @@ public sealed class ArenaCommands(
     ArenaDatabase? database,
     StatsOptions statsOptions,
     Func<ArenaPlayer, int?> queuePositionOf,
-    PreferencesMenu menus)
+    PreferencesMenu menus,
+    AfkService afk)
 {
     public void Register()
     {
@@ -77,12 +78,10 @@ public sealed class ArenaCommands(
         var player = Require(controller);
         if (player is null) return;
 
-        player.IsAfk = !player.IsAfk;
-
-        if (player.IsAfk)
-            chat.Send(controller, "afk.enabled", options.Afk.FirstOrDefault() ?? "afk");
-        else
-            chat.Send(controller, "afk.disabled");
+        // Bayragi cevirmek yetmiyor; oyuncunun izleyiciye alinmasi ve geri
+        // donerken kuyruga eklenmesi de bu gecisin parcasi. Ikisini burada
+        // tekrarlamak yerine tek sahibine birakiyoruz.
+        afk.Toggle(player);
     }
 
     private void OnTop(CCSPlayerController? controller, CommandInfo info)

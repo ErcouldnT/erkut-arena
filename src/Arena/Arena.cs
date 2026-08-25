@@ -55,6 +55,19 @@ public sealed class Arena(int index, SpawnPair spawns)
 
     public bool IsEmpty => SideA is null && SideB is null;
 
+    /// <summary>Bu arenada hala sonucu bekleyen bir kavga var mi.</summary>
+    ///
+    /// Round'u ne zaman bitirecegimizi bu belirliyor. Tek oyuncusu olan arena
+    /// KAVGA SAYILMIYOR: rakipsiz oyuncu hicbir zaman olmuyor, dolayisiyla
+    /// sonuc uretmiyor, ve onu beklemek round'u round suresinin sonuna kadar
+    /// uzatiyor -- herkes bitmis kavgalarin ardindan bos bekliyor.
+    public bool IsFighting =>
+        SideA is { IsValid: true } && SideB is { IsValid: true }
+        && LastResult.Outcome == ArenaOutcome.Empty;
+
+    /// <summary>Bu arenada gecerli en az bir oyuncu var mi.</summary>
+    public bool HasPlayers => SideA is { IsValid: true } || SideB is { IsValid: true };
+
     public IEnumerable<ArenaPlayer> Players
     {
         get

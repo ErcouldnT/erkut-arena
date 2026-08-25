@@ -40,6 +40,13 @@ public sealed record RoundType(
     public IReadOnlyList<CsItem> Choices => Alternatives ?? [];
 
     public bool HasChoices => Choices.Count > 0;
+
+    /// <summary>
+    /// Yapilandirmada kullanilan kisa ad -- "round.rifle" icin "rifle".
+    /// Agirliklar bu adla yaziliyor; sayisal id'ler yapilandirma dosyasinda
+    /// okunmaz oluyor.
+    /// </summary>
+    public string Name => TranslationKey[(TranslationKey.IndexOf('.') + 1)..];
 }
 
 /// <summary>
@@ -80,7 +87,76 @@ public static class RoundCatalog
 
     private static readonly Dictionary<int, RoundType> ById = All.ToDictionary(r => r.Id);
 
+    /// <summary>
+    /// Yapilandirmadan gelen agirlik degisiklikleri.
+    ///
+    /// Kataloktaki degerlerin uzerine yazmak yerine ayri tutuluyor: RoundType
+    /// bir record ve <see cref="All"/> statik: sunucu yoneticisi agirlik
+    /// degistirdiginde katalogun kendisini yeniden kurmak yerine yalnizca
+    /// arama tablosunu degistirmek yeterli.
+    /// </summary>
+    private static Dictionary<int, int> _weightOverrides = [];
+
     public static RoundType? Find(int id) => ById.GetValueOrDefault(id);
+
+    /// <summary>Bu turun gecerli agirligi -- yapilandirma varsa o, yoksa katalok degeri.</summary>
+    public static int WeightOf(RoundType round) =>
+        Math.Max(1, _weightOverrides.GetValueOrDefault(round.Id, round.Weight));
+
+    /// <summary>Butun turlerin agirlik toplami; log'da yuzdeyi okunur kiliyor.</summary>
+    public static int TotalWeight => All.Sum(WeightOf);
+
+    /// <summary>
+    /// Yapilandirmadaki agirliklari uygular ve taninmayan adlari dondurur.
+    ///
+    /// Taninmayan adi sessizce yutmak, yazim hatasi yapan yoneticiye
+    /// agirliklarin uygulandigini dusundururdu -- tam olarak "agirlik kodu
+    /// calismiyor" sikayetine yol acan sessizlik. Cagiran taraf listeyi
+    /// log'a basiyor.
+    /// </summary>
+    public static IReadOnlyList<string> ApplyWeights(IDictionary<string, int>? weights)
+    {
+        _weightOverrides = [];
+
+        if (weights is null)
+            return [];
+
+        var byName = All.ToDictionary(r => r.Name, StringComparer.OrdinalIgnoreCase);
+        var unknown = new List<string>();
+
+        foreach (var (name, weight) in weights)
+        {
+            if (byName.TryGetValue(name, out var round))
+                _weightOverrides[round.Id] = Math.Max(1, weight);
+            else
+                unknown.Add(name);
+        }
+
+        return unknown;
+    }
+
+    /// <summary>
+    /// Sunucu genelinde gecerli olacak turu secer -- oyuncu tercihine bakmadan.
+    /// Arenalar bunu varsayilan olarak alip yalnizca tercihler engelliyorsa
+    /// kendi secimlerini yapiyor.
+    /// </summary>
+    public static RoundType PickForServer(Random random) => PickWeighted(All, random);
+
+    /// <summary>
+    /// Bir arena icin turu secer.
+    ///
+    /// Sunucu geneli tur, iki oyuncunun da acik tuttugu bir turse aynen
+    /// kullaniliyor. Degilse arena kendi kesisiminden seciyor: sunucu geneli
+    /// bir varsayilan, tercihleri ezen bir kural degil.
+    /// </summary>
+    public static RoundType PickWithDefault(
+        IReadOnlySet<int>? a, IReadOnlySet<int>? b, RoundType serverRound, Random random)
+    {
+        bool allowedByA = a is not { Count: > 0 } || a.Contains(serverRound.Id);
+        bool allowedByB = b is not { Count: > 0 } || b.Contains(serverRound.Id);
+
+        return allowedByA && allowedByB ? serverRound : Pick(a, b, random);
+    }
 
     /// <summary>Yeni oyuncunun baslangic tercihleri.</summary>
     public static IEnumerable<int> DefaultEnabledIds =>
@@ -117,7 +193,7 @@ public static class RoundCatalog
             }
         }
 
-        return PickWeighted(pool as IList<RoundType> ?? pool.ToList(), random);
+        return PickWeighted(pool as IReadOnlyList<RoundType> ?? pool.ToList(), random);
     }
 
     /// <summary>
@@ -126,17 +202,17 @@ public static class RoundCatalog
     /// Duz rastgele secim her turu esit sikilikta getiriyordu; bicak roundu
     /// tufek roundu kadar cikiyor ve sunucunun temposu dagiliyordu.
     /// </summary>
-    private static RoundType PickWeighted(IList<RoundType> pool, Random random)
+    private static RoundType PickWeighted(IReadOnlyList<RoundType> pool, Random random)
     {
         if (pool.Count == 0)
             return All[0];
 
-        int total = pool.Sum(r => Math.Max(1, r.Weight));
+        int total = pool.Sum(WeightOf);
         int roll = random.Next(total);
 
         foreach (var round in pool)
         {
-            roll -= Math.Max(1, round.Weight);
+            roll -= WeightOf(round);
             if (roll < 0)
                 return round;
         }
