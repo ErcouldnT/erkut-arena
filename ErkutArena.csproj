@@ -26,7 +26,7 @@
     <PackageReference Include="MaxMind.GeoIP2" Version="6.1.0" />
     <!-- Veritabani: MariaDB. Dapper ham SQL'i nesnelere baglamak icin yeterli,
          tam bir ORM'in agirligina gerek yok. -->
-    <PackageReference Include="MySqlConnector" Version="2.4.1" />
+    <PackageReference Include="MySqlConnector" Version="2.6.1" />
     <PackageReference Include="Dapper" Version="2.1.66" />
   </ItemGroup>
 
